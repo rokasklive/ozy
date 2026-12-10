@@ -3,3 +3,32 @@
 {"intent": "book me a flight to Tokyo next week", "category": "no_match", "acceptable": [], "rationale": "No travel-booking capability exists."}
 {"intent": "resize this image to a thumbnail", "category": "no_match", "acceptable": [], "rationale": "No image-processing tool is cataloged."}
 {"intent": "charge the customer's credit card", "category": "no_match", "acceptable": [], "rationale": "No payments capability exists; refusing protects against a dangerous wrong call."}
+{"intent":"convert a spreadsheet to PDF","category":"no_match","acceptable":[],"rationale":"Neither a spreadsheet converter nor a PDF conversion tool is in the catalog."}
+{"intent":"turn this recording into subtitles","category":"no_match","acceptable":[],"rationale":"The catalog has file and chat tools but no media transcription capability."}
+{"intent":"find a hotel room in Berlin","category":"no_match","acceptable":[],"rationale":"Generic search tools cannot find hotel inventory in this catalog."}
+{"intent":"translate an audio recording in Jira","category":"no_match","acceptable":[],"rationale":"Jira is configured for issue management, but its catalog has no audio translation tool."}
+{"intent": "delete Jira issue APP-38", "category": "no_match", "acceptable": [], "rationale": "The catalog can search, file and comment on Jira issues; it cannot delete them."}
+{"intent": "reassign Jira issue APP-38 to Morgan", "category": "no_match", "acceptable": [], "rationale": "The Jira catalog has no assignment operation."}
+{"intent": "edit the title of Jira issue APP-38", "category": "no_match", "acceptable": [], "rationale": "The Jira catalog has no issue editing operation."}
+{"intent": "delete the Slack message in #release", "category": "no_match", "acceptable": [], "rationale": "The Slack catalog cannot delete a message."}
+{"intent": "edit the message posted in Slack", "category": "no_match", "acceptable": [], "rationale": "The Slack catalog cannot edit a message."}
+{"intent": "send an SMS to the team", "category": "no_match", "acceptable": [], "rationale": "The catalog supports email and Slack, but has no SMS transport."}
+{"intent": "cancel tomorrow's calendar event", "category": "no_match", "acceptable": [], "rationale": "The calendar catalog can create and list events; it cannot cancel them."}
+{"intent": "copy a calendar invitation to my other calendar", "category": "no_match", "acceptable": [], "rationale": "The calendar catalog cannot copy invitations between calendars."}
+{"intent": "rename the local file", "category": "no_match", "acceptable": [], "rationale": "The filesystem catalog has no rename operation."}
+{"intent": "delete the file on disk", "category": "no_match", "acceptable": [], "rationale": "The filesystem catalog has no delete operation."}
+{"intent": "update all customer records in Postgres", "category": "no_match", "acceptable": [], "rationale": "The Postgres query tool accepts read-only SQL; it cannot modify customer data."}
+{"intent": "merge a GitHub pull request", "category": "no_match", "acceptable": [], "rationale": "The GitHub catalog can open pull requests; it cannot merge them."}
+{"intent": "send a direct message in Microsoft Teams", "category": "no_match", "acceptable": [], "rationale": "Microsoft Teams is absent; the Slack messaging tool cannot substitute for it."}
+{"intent": "archive Slack channel #general", "category": "no_match", "acceptable": [], "rationale": "The Slack catalog can list channels; it cannot archive channels."}
+{"intent": "react to the Slack message with an emoji", "category": "no_match", "acceptable": [], "rationale": "The Slack catalog cannot react to messages."}
+{"intent": "close the Jira bug OPS-4", "category": "no_match", "acceptable": [], "rationale": "The Jira catalog cannot close issues."}
+{"intent": "reopen a Jira issue", "category": "no_match", "acceptable": [], "rationale": "The Jira catalog cannot reopen issues."}
+{"intent": "approve this pull request in GitHub", "category": "no_match", "acceptable": [], "rationale": "The GitHub catalog cannot approve pull requests."}
+{"intent": "schedule a meeting using Jira", "category": "no_match", "acceptable": [], "rationale": "The calendar tool can schedule meetings, but the specified provider Jira cannot."}
+{"intent": "search my Gmail mailbox on GitHub", "category": "no_match", "acceptable": [], "rationale": "GitHub search does not have access to a Gmail mailbox."}
+{"intent": "search for tickets server:helpdesk", "category": "no_match", "acceptable": [], "rationale": "The explicit helpdesk server ID has no indexed tools in this catalog."}
+{"intent": "convert a local document to HTML", "category": "no_match", "acceptable": [], "rationale": "The filesystem catalog cannot convert documents to HTML."}
+{"intent": "move the directory to a different path", "category": "no_match", "acceptable": [], "rationale": "The filesystem catalog cannot move directories."}
+{"intent": "restore a deleted file from disk", "category": "no_match", "acceptable": [], "rationale": "The filesystem catalog cannot restore deleted files."}
+{"intent": "export the calendar as an ICS file", "category": "no_match", "acceptable": [], "rationale": "The calendar catalog cannot export ICS files."}

@@ -2,43 +2,34 @@
 
 ## Purpose
 
-Define Ozy's agent-facing MCP surface (`SPEC.md` §4.3, §9): registering exactly
-the three stable tools (`findTool`, `describeTool`, `callTool`) and no downstream
-tools, performing live downstream tool discovery on `findTool`, returning
-placeholder responses for deferred operations, and delegating to the shared
-broker so MCP and CLI stay equivalent.
+Define Ozy's two-tool MCP interface and its shared broker behavior.
 
 ## Requirements
 
 ### Requirement: Agent-facing tool registration
 
-The MCP adapter SHALL expose exactly the stable agent-facing tools defined in `SPEC.md` §4.3 and §9 — `findTool`, `describeTool`, and `callTool` — and SHALL NOT expose downstream tools directly, preserving the small-surface and capability-brokerage principles.
+The MCP adapter SHALL expose exactly the stable agent-facing tools defined in `SPEC.md` §4.3 and §9 — `findTool` and `callTool` — and SHALL NOT expose downstream tools directly, preserving the small-surface and capability-brokerage principles.
 
-#### Scenario: Adapter advertises the three stable tools
+#### Scenario: Adapter advertises the two tools
 
 - **WHEN** an MCP client connects to `ozy mcp` and lists tools
-- **THEN** it sees exactly `findTool`, `describeTool`, and `callTool` with their input schemas, and no downstream tools
+- **THEN** it sees exactly `findTool` and `callTool` with their input schemas, and no downstream tools
 
 #### Scenario: Adapter starts over the MCP transport
 
 - **WHEN** a user runs `ozy mcp`
 - **THEN** the adapter serves the MCP protocol over its transport and is connectable by a standard MCP client
 
-### Requirement: Instructional placeholder responses conform to contracts
+### Requirement: findTool takes a query or a reference
+`findTool` SHALL accept exactly one of `query` and `toolRef`. A query SHALL rank tools and return a discovery decision. A reference SHALL return the cataloged input schema, status, and recommended invocation shape.
 
-Agent-facing tools whose live behavior remains out of scope SHALL return placeholder responses whose shape already conforms to the corresponding `SPEC.md` §9 contract. `describeTool` SHALL keep returning schema/recommended-call shaped placeholder or catalog-backed responses. `findTool` is no longer a placeholder: it SHALL return live downstream discovery results as specified by the live discovery requirement. `callTool` is no longer a placeholder: it SHALL perform live brokered invocation as specified by the live invocation requirement, returning a §9.3 success envelope on success and a §9.3 structured failure only on an actual resolution, connection, or downstream error.
+#### Scenario: An agent inspects a known reference
+- **WHEN** the agent sends `findTool` with a known `toolRef`
+- **THEN** it receives the exact cataloged input schema and can call `callTool` using that reference
 
-#### Scenario: findTool returns a live discovery result
-
-- **WHEN** a client calls `findTool` after live discovery is implemented
-- **THEN** the response reflects live downstream discovery from configured MCP servers instead of an unconditional skeleton `catalog_empty` placeholder
-
-#### Scenario: callTool returns a live result or a contract-shaped failure
-
-- **WHEN** a client calls `callTool` with a `toolRef` and arguments
-- **THEN** the response is either a §9.3 success with `ok: true` and a normalized result, or a §9.3 structured failure with `ok: false`, an `error.type`, and an `agentInstruction`, and it is never an unconditional `NOT_IMPLEMENTED` placeholder
-
-#### Scenario: describeTool keeps its catalog-backed placeholder behavior
+#### Scenario: Both inputs or neither input is supplied
+- **WHEN** both fields or neither field is supplied
+- **THEN** `findTool` reports a structured argument validation error
 
 ### Requirement: MCP adapter shares the broker seam
 
@@ -46,7 +37,7 @@ The MCP adapter SHALL route every tool invocation through the shared broker inte
 
 #### Scenario: Adapter delegates to the shared broker
 
-- **WHEN** an agent calls `findTool`, `describeTool`, or `callTool` through the adapter
+- **WHEN** an agent calls `findTool` or `callTool` through the adapter
 - **THEN** the adapter delegates to the shared broker interface rather than a separate MCP-only implementation
 
 ### Requirement: MCP findTool performs live downstream discovery
@@ -110,7 +101,7 @@ The MCP adapter SHALL provide a working `callTool` path that, when an MCP client
 #### Scenario: callTool does not enlarge the MCP surface
 
 - **WHEN** a client lists Ozy's tools while live invocation is available
-- **THEN** it still sees exactly `findTool`, `describeTool`, and `callTool`, and no downstream tools are registered as top-level MCP tools
+- **THEN** it still sees exactly `findTool` and `callTool`, and no downstream tools are registered as top-level MCP tools
 
 #### Scenario: Write tool always invokes live despite caching
 

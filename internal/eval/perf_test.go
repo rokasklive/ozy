@@ -37,7 +37,7 @@ func BenchmarkLexicalFind(b *testing.B) {
 	}
 }
 
-// BenchmarkFusionDecide measures RRF fusion + decision mapping on a ranked result.
+// BenchmarkFusionDecide measures decision mapping on a ranked result.
 func BenchmarkFusionDecide(b *testing.B) {
 	engine := benchEngine(b)
 	ranking, err := engine.Find(context.Background(), "search code on github")

@@ -4,8 +4,7 @@
 
 The Ozy installer — a separate Go bootstrap binary at `cmd/ozy-install` — that
 sets up a working `ozy` on a fresh machine: inspects the platform, produces a
-plan the user can read and decline, provisions the binary, config, sidecar
-runtime, embedding assets, and `PATH` reachability, runs `ozy doctor` as the
+plan the user can read and decline, provisions the binary, config, and `PATH` reachability, runs `ozy doctor` as the
 verification step, and hands the user off to the MCP integration. It is
 dry-run-first, consent-based, resumable, durable-logged, and degrades
 gracefully (e.g. lexical-only) when optional dependencies are unavailable.
@@ -84,7 +83,7 @@ system-level changes, or destructive operations).
 
 Before installation the installer SHALL display a plan including detected OS and
 architecture, Ozy version, install root, and the binary/config/data/cache/log
-paths; the Python venv and vector/model/asset locations; required, optional, and
+paths; required, optional, and
 missing dependencies; which dependencies Ozy can install automatically vs.
 manually; planned network downloads and estimated disk usage where practical;
 planned PATH/shell changes; any existing Ozy install or config detected; and any
@@ -104,24 +103,7 @@ compatibility warnings.
 
 ### Requirement: Dependency report
 
-The installer SHALL print a dependency table before installation. For each
-dependency it SHALL report name, required-or-optional, detected version,
-required version, status, why it is needed, whether Ozy can install/manage it,
-and the fallback behavior if missing. Dependency setup SHALL prefer user-space,
-project-managed dependencies and MUST NOT require sudo/admin rights or install
-Python packages globally.
-
-#### Scenario: Required dependency missing
-
-- **WHEN** Python 3.11+ is not found
-- **THEN** the table marks it missing, explains it is needed for the semantic
-  backend, states Ozy can provision a managed venv where supported, and names
-  lexical-only as the fallback
-
-#### Scenario: Optional dependency absent
-
-- **WHEN** the semantic backend is unavailable
-- **THEN** the table marks it optional and states Ozy will run lexical-only
+The source bootstrap SHALL report the Go and Git dependencies and provide a user-space installation path. The release binary SHALL include the local model.
 
 ### Requirement: Consent boundaries
 
@@ -146,8 +128,8 @@ directory.
 
 Installation SHALL be modeled as discrete, individually idempotent steps
 (DetectPlatform, ResolveInstallDirs, CheckExistingInstall, dependency checks,
-CreateInstallRoot, InstallOzyBinary, CreateOrUpdateConfig, SetupPythonEnvironment,
-DownloadEmbeddingAssets, BuildOrLoadToolCatalog, ConfigurePath, RunDoctor,
+CreateInstallRoot, InstallOzyBinary, CreateOrUpdateConfig,
+BuildOrLoadToolCatalog, ConfigurePath, RunDoctor,
 PrintNextSteps). Installer state SHALL persist to a small JSON file under the Ozy
 state area, recording each completed step with enough metadata to validate its
 output still exists and matches the requested version. A rerun SHALL skip
@@ -191,25 +173,9 @@ what changed. The final output SHALL show the config path.
 - **THEN** it is not overwritten; if any change is needed a timestamped backup is
   written first and the change is reported
 
-### Requirement: Python and asset provisioning with graceful degradation
+### Requirement: Local model included with binary
 
-The SetupPythonEnvironment and DownloadEmbeddingAssets steps SHALL reuse the
-existing sidecar provisioner (uv → python3 managed venv, pinned dependencies,
-marker-cached) under a Ozy-managed directory. When no usable Python toolchain
-exists, the installer SHALL NOT fail the install; it SHALL continue in
-lexical-only mode and report that mode clearly.
-
-#### Scenario: Toolchain present
-
-- **WHEN** a usable Python toolchain is available and the user consents
-- **THEN** the managed venv is provisioned via the existing provisioner and
-  semantic mode is reported available
-
-#### Scenario: Toolchain absent degrades, not fails
-
-- **WHEN** no Python toolchain is available
-- **THEN** the step completes in lexical-only mode, the install still succeeds,
-  and `ozy doctor` reports lexical-only
+Ozy SHALL ship the model and tokenizer with the executable. The install flow includes a doctor check that exercises the local model when enabled.
 
 ### Requirement: Consent-based PATH configuration
 

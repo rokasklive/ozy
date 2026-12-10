@@ -10,7 +10,6 @@
 
 # Compiled binaries
 /ozy
-/ozy-bench
 /ozy-install
 
 # Test binary, built with `go test -c`
@@ -45,18 +44,10 @@ go.work.sum
 /evals/snapshots/*
 !/evals/snapshots/baseline.json
 
-# Bench run artifacts — keep only the directory structure; timestamped runs are local.
-/bench/runs/*
-!/bench/runs/.gitkeep
-
-# Local ContextSpy proxy state (DB + config) — host-side, not part of the harness.
-/bench/.contextspy/
-
 # Editor/IDE
 # .idea/
 # .vscode/
 __pycache__/
-sidecar/.venv/
 .omo/
 graphify-out/
 .DS_Store

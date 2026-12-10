@@ -51,7 +51,7 @@ Each cataloged tool SHALL record `lastIndexedAt`, a `schemaHash`, a freshness ma
 
 ### Requirement: List and describe reflect discovered tools
 
-After indexing, `ozy list` SHALL list the discovered tools and `describeTool` / `ozy describe` SHALL return the exact input schema and status for a known `toolRef`, drawing from the catalog.
+After indexing, `ozy list` SHALL list the discovered tools and `findTool` with a `toolRef` / `ozy describe` SHALL return the exact input schema and status for a known `toolRef`, drawing from the catalog.
 
 #### Scenario: describe returns a discovered tool's schema
 

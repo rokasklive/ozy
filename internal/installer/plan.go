@@ -55,35 +55,7 @@ func BuildPlan(plat Platform, p paths.Paths, deps DepChecker) Plan {
 		plan.PathChange = fmt.Sprintf("add %s to PATH", p.UserBinDir)
 	}
 
-	// Network + disk are dominated by the semantic backend. Only plan them when
-	// a usable Python toolchain exists; otherwise the install is lexical-only.
-	if semanticAvailable(plan.Deps) {
-		plan.Downloads = []string{
-			"Python packages: FastEmbed + vector store (pinned)",
-			"embedding model assets",
-		}
-		// ponytail: fixed estimate, not a real size probe. Labelled "estimate"
-		// in the plan; replace with a manifest sum if precision ever matters.
-		plan.EstDiskBytes = 450 << 20
-	} else {
-		plan.Warnings = append(plan.Warnings,
-			"No usable Python toolchain found — installing in lexical-only mode.")
-	}
-
 	return plan
-}
-
-// SemanticPlanned reports whether the plan provisions the semantic backend (a
-// usable Python toolchain was detected). When false, the install is lexical-only.
-func (p Plan) SemanticPlanned() bool { return semanticAvailable(p.Deps) }
-
-func semanticAvailable(deps []Dependency) bool {
-	for _, d := range deps {
-		if d.Name == "Semantic backend" {
-			return d.Status == DepOK
-		}
-	}
-	return false
 }
 
 // ozyVersion reports the module version the bootstrap was built from. Under
@@ -133,7 +105,6 @@ func RenderPlan(w io.Writer, plan Plan) {
 	fmt.Fprintf(w, "  config      %s\n", plan.Paths.ConfigFile)
 	fmt.Fprintf(w, "  data        %s\n", plan.Paths.DataDir)
 	fmt.Fprintf(w, "  cache       %s\n", plan.Paths.CacheDir)
-	fmt.Fprintf(w, "  venv        %s\n", plan.Paths.VenvDir)
 	fmt.Fprintf(w, "  logs        %s\n", plan.Paths.LogDir)
 	fmt.Fprintln(w)
 

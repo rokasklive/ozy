@@ -33,14 +33,13 @@ const DefaultCallTimeoutMillis = 60000
 // Config is the typed JSONC configuration model. Downstream MCP servers live in
 // MCP, while Ozy-owned sections remain top-level siblings.
 type Config struct {
-	Schema    string                  `json:"$schema,omitempty"`
-	Version   int                     `json:"version,omitempty"`
-	MCP       map[string]ServerConfig `json:"mcp,omitempty"`
-	Embedding EmbeddingConfig         `json:"embedding,omitempty"`
-	Search    SearchConfig            `json:"search,omitempty"`
-	Budgets   BudgetsConfig           `json:"budgets,omitempty"`
-	Cache     CacheConfig             `json:"cache,omitempty"`
-	Surface   SurfaceConfig           `json:"surface,omitempty"`
+	Schema  string                  `json:"$schema,omitempty"`
+	Version int                     `json:"version,omitempty"`
+	MCP     map[string]ServerConfig `json:"mcp,omitempty"`
+	Search  SearchConfig            `json:"search,omitempty"`
+	Budgets BudgetsConfig           `json:"budgets,omitempty"`
+	Cache   CacheConfig             `json:"cache,omitempty"`
+	Surface SurfaceConfig           `json:"surface,omitempty"`
 }
 
 // ServerConfig describes one downstream MCP server using the opencode shape.
@@ -129,64 +128,6 @@ func (s ServerConfig) InvocationTimeout() time.Duration {
 	return time.Duration(timeout) * time.Millisecond
 }
 
-// VectorBackend names the on-disk vector index implementation used by the
-// embedding sidecar. turbovec is the zero-config default; faiss is an opt-in
-// alternative chosen before the first index is built.
-const (
-	VectorBackendTurbovec = "turbovec"
-	VectorBackendFAISS    = "faiss"
-)
-
-// DefaultVectorBackend is the resolved vector backend when configuration omits
-// the field. It must match the default the proposal promises so a user who
-// enables semantic search without picking a backend gets turbovec.
-const DefaultVectorBackend = VectorBackendTurbovec
-
-// DefaultEmbeddingModel is the FastEmbed model id used when configuration does
-// not name one. Documented in SPEC.md §10.4 and pinned in the sidecar.
-const DefaultEmbeddingModel = "BAAI/bge-small-en-v1.5"
-
-// embeddingConfigJSON is the raw JSON form of EmbeddingConfig, used so that
-// omitted fields can be distinguished from explicit falsy values. VectorBackend
-// and Model default at the type level (the zero value is empty), so we apply
-// the documented defaults in applyDefaults below.
-type embeddingConfigJSON struct {
-	Provider      string `json:"provider"`
-	Required      bool   `json:"required"`
-	VectorBackend string `json:"vectorBackend"`
-	Model         string `json:"model"`
-}
-
-// EmbeddingConfig configures the optional embedding worker and its vector
-// index. VectorBackend defaults to "turbovec"; Model defaults to the
-// FastEmbed CPU-friendly default. The vector dimension is derived from the
-// selected model at runtime by the sidecar — it is not configured.
-type EmbeddingConfig struct {
-	Provider      string `json:"provider,omitempty"`
-	Required      bool   `json:"required"`
-	VectorBackend string `json:"vectorBackend,omitempty"`
-	Model         string `json:"model,omitempty"`
-}
-
-// UnmarshalJSON applies the documented defaults for omitted fields.
-func (e *EmbeddingConfig) UnmarshalJSON(data []byte) error {
-	var raw embeddingConfigJSON
-	if err := json.Unmarshal(data, &raw); err != nil {
-		return err
-	}
-	e.Provider = raw.Provider
-	e.Required = raw.Required
-	e.VectorBackend = raw.VectorBackend
-	if e.VectorBackend == "" {
-		e.VectorBackend = DefaultVectorBackend
-	}
-	e.Model = raw.Model
-	if e.Model == "" {
-		e.Model = DefaultEmbeddingModel
-	}
-	return nil
-}
-
 // SearchConfig configures the lexical baseline and optional semantic search.
 // When the `semantic` section is entirely omitted, semantic search is treated
 // as enabled (the default-on behavior) — see UnmarshalJSON.
@@ -260,8 +201,8 @@ func (s *SemanticSearch) UnmarshalJSON(data []byte) error {
 }
 
 // SurfaceConfig configures Ozy's agent-facing MCP surface. CapabilityBreadcrumb
-// toggles the bounded list of available downstream servers appended to the
-// findTool description; it is on by default for richer pre-call context.
+// toggles the bounded server names and indexed capability examples published
+// with findTool. It is on by default.
 type SurfaceConfig struct {
 	CapabilityBreadcrumb bool `json:"capabilityBreadcrumb"`
 }
@@ -288,9 +229,8 @@ func (s *SurfaceConfig) UnmarshalJSON(data []byte) error {
 
 // BudgetsConfig holds per-tool response budgets (SPEC.md §13).
 type BudgetsConfig struct {
-	FindTool     FindToolBudget     `json:"findTool,omitempty"`
-	DescribeTool DescribeToolBudget `json:"describeTool,omitempty"`
-	CallTool     CallToolBudget     `json:"callTool,omitempty"`
+	FindTool FindToolBudget `json:"findTool,omitempty"`
+	CallTool CallToolBudget `json:"callTool,omitempty"`
 }
 
 // DefaultFindToolMaxResults bounds the candidates a findTool response surfaces
@@ -311,11 +251,6 @@ func (b FindToolBudget) EffectiveMaxResults() int {
 		return b.MaxResults
 	}
 	return DefaultFindToolMaxResults
-}
-
-// DescribeToolBudget bounds describeTool responses.
-type DescribeToolBudget struct {
-	IncludeExamples bool `json:"includeExamples"`
 }
 
 // CallToolBudget bounds callTool result payloads.
@@ -487,14 +422,6 @@ func sectionPresent(data []byte, key string) bool {
 // the case where the entire section (e.g. `embedding` or `search.semantic`) is
 // missing from the JSON document.
 func applyDefaults(c *Config, searchPresent, cachePresent, surfacePresent bool) {
-	if c.Embedding.VectorBackend == "" {
-		c.Embedding.VectorBackend = DefaultVectorBackend
-	}
-	if c.Embedding.Model == "" {
-		c.Embedding.Model = DefaultEmbeddingModel
-	}
-	// When search is entirely omitted we have no signal that the user wanted
-	// the lexical-only escape hatch; treat the default as default-on semantic.
 	if !searchPresent {
 		c.Search.Semantic.Enabled = true
 	}
@@ -551,14 +478,7 @@ func validate(c *Config) *contract.Error {
 				fmt.Sprintf("Set server %q type to `local` or `remote`.", id))
 		}
 	}
-	switch c.Embedding.VectorBackend {
-	case "", VectorBackendTurbovec, VectorBackendFAISS:
-		// ok — empty resolves to the documented default at the type level
-	default:
-		return configError("", "embedding.vectorBackend",
-			fmt.Sprintf("embedding.vectorBackend %q is not a known backend", c.Embedding.VectorBackend),
-			fmt.Sprintf("Set embedding.vectorBackend to %q or %q.", VectorBackendTurbovec, VectorBackendFAISS))
-	}
+
 	if c.Cache.TTLSeconds < 0 {
 		return configError("", "cache.ttlSeconds",
 			fmt.Sprintf("cache.ttlSeconds %d must not be negative", c.Cache.TTLSeconds),

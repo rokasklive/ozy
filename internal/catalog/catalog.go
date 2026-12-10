@@ -57,6 +57,11 @@ type Tool struct {
 	Freshness     Freshness
 }
 
+// EmbeddingText gives production and evaluations the same document representation.
+func (t Tool) EmbeddingText() string {
+	return t.Title + ". " + t.Description + " [" + t.ToolRef + "]"
+}
+
 // Stats is lightweight catalog health used to drive instructional responses.
 type Stats struct {
 	ConfiguredServers int

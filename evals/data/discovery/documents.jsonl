@@ -1,0 +1,18 @@
+{"intent": "Do we have a runbook for rotating staging credentials in Confluence?", "category": "documents", "acceptable": ["confluence.search_pages"], "rationale": "Find a wiki document by its subject."}
+{"intent": "Can you locate the handbook entry covering quiet hours in Confluence?", "category": "documents", "acceptable": ["confluence.search_pages"], "rationale": "Find a wiki document by its subject."}
+{"intent": "Where is the incident retrospective documented in Confluence?", "category": "documents", "acceptable": ["confluence.search_pages"], "rationale": "Find a wiki document by its subject."}
+{"intent": "See whether there is an article about the sandbox refresh on Confluence", "category": "documents", "acceptable": ["confluence.search_pages"], "rationale": "Find a wiki document by its subject."}
+{"intent": "Look for docs on service ownership in Confluence", "category": "documents", "acceptable": ["confluence.search_pages"], "rationale": "Find a wiki document by its subject."}
+{"intent": "Find the Confluence guide about changing the on-call schedule", "category": "documents", "acceptable": ["confluence.search_pages"], "rationale": "Find a wiki document by its subject."}
+{"intent": "What does the Confluence page with ID PROD-158 say?", "category": "documents", "acceptable": ["confluence.get_page"], "rationale": "Read a wiki document from an explicit page ID."}
+{"intent": "Fetch Confluence document ID CORE-382", "category": "documents", "acceptable": ["confluence.get_page"], "rationale": "Read a wiki document from an explicit page ID."}
+{"intent": "What is in the local README?", "category": "documents", "acceptable": ["filesystem.read_file"], "rationale": "Read the contents of a specified local file."}
+{"intent": "Could you open ./config.toml so I can check the settings?", "category": "documents", "acceptable": ["filesystem.read_file"], "rationale": "Read the contents of a specified local file."}
+{"intent": "Show me the contents of the local LICENSE", "category": "documents", "acceptable": ["filesystem.read_file"], "rationale": "Read the contents of a specified local file."}
+{"intent": "What does /tmp/build/RELEASE_NOTES.md say?", "category": "documents", "acceptable": ["filesystem.read_file"], "rationale": "Read the contents of a specified local file."}
+{"intent": "Open C:\\workspace\\service\\settings.yaml and show me its contents", "category": "documents", "acceptable": ["filesystem.read_file"], "rationale": "Read the contents of a specified local file."}
+{"intent": "Show what is written in the on-disk Makefile", "category": "documents", "acceptable": ["filesystem.read_file"], "rationale": "Read the contents of a specified local file."}
+{"intent": "Where can I find the README under /tmp/artifacts?", "category": "documents", "acceptable": ["filesystem.search_files"], "rationale": "Locate a local file by name or text."}
+{"intent": "Find any local markdown files mentioning the release freeze", "category": "documents", "acceptable": ["filesystem.search_files"], "rationale": "Locate a local file by name or text."}
+{"intent": "Show which subdirectories are under ./docs", "category": "documents", "acceptable": ["filesystem.list_directory"], "rationale": "List entries in a specified local directory."}
+{"intent": "Read the contents of README.md in the GitHub repository", "category": "documents", "acceptable": ["github.get_file_contents"], "rationale": "Read a file hosted in the named repository provider."}

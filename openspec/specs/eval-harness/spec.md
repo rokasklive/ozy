@@ -90,7 +90,7 @@ the same inputs and provide a rubric scaffold for the judgment-heavy metrics tha
 
 #### Scenario: CLI and MCP agree
 
-- **WHEN** the same `findTool`, `describeTool`, and `callTool` inputs are run through the CLI `--format json` path and the MCP adapter
+- **WHEN** the same `findTool`, `findTool` with a `toolRef`, and `callTool` inputs are run through the CLI `--format json` path and the MCP adapter
 - **THEN** the harness asserts the two produce semantically equivalent decisions, selected toolRefs, and error types, and flags any divergence
 
 #### Scenario: Responses stay within budget
@@ -120,21 +120,21 @@ using a documented, swappable token estimator.
 ### Requirement: Real embedding model for semantic evals
 
 The harness SHALL run the semantic and hybrid accuracy evals against the real
-FastEmbed embedding model through the actual sidecar — never the fake provider —
+bundled BGE model
 so the committed semantic numbers are real. The semantic leg SHALL be gated behind
-an explicit opt-in; when the opt-in is off or the model/sidecar is unavailable,
+an explicit opt-in; when the opt-in is off or the model is unavailable,
 the harness MUST skip the semantic-only metrics with a recorded "skipped:
 semantic unavailable" status rather than failing the whole run or silently
 substituting a stub.
 
 #### Scenario: Semantic accuracy uses the real model
 
-- **WHEN** the semantic eval leg is enabled and the sidecar is provisioned
+- **WHEN** the semantic eval leg is enabled and the bundled model is available
 - **THEN** the harness embeds the corpus and queries with the real model and reports hybrid (RRF) discovery metrics alongside the lexical baseline
 
 #### Scenario: Semantic leg skips cleanly when unavailable
 
-- **WHEN** the semantic opt-in is off or the sidecar cannot be provisioned
+- **WHEN** the semantic opt-in is off or the model cannot execute
 - **THEN** the lexical and structural evals still run and the semantic-only metrics are recorded as skipped rather than failed
 
 ### Requirement: Performance benchmarks

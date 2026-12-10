@@ -46,11 +46,20 @@ func TestFindTool_UsesTopMatchWithRunnerUp(t *testing.T) {
 	t.Parallel()
 	b := newBrokerWithTools(t, []catalog.Tool{
 		{
-			ToolRef:            "atlassian.confluence_search",
+			ToolRef:            "atlassian.search_wiki_pages",
 			ServerID:           "atlassian",
-			DownstreamToolName: "confluence_search",
-			Title:              "Search Confluence",
+			DownstreamToolName: "search_wiki_pages",
+			Title:              "Search Confluence Wiki Pages",
 			Description:        "Search Confluence wiki pages for internal documentation",
+			ServerStatus:       catalog.ServerOnline,
+			CallableNow:        true,
+		},
+		{
+			ToolRef:            "github.search_wiki",
+			ServerID:           "github",
+			DownstreamToolName: "search_wiki",
+			Title:              "Search GitHub Wiki",
+			Description:        "Search wiki pages in GitHub repositories",
 			ServerStatus:       catalog.ServerOnline,
 			CallableNow:        true,
 		},
@@ -65,20 +74,20 @@ func TestFindTool_UsesTopMatchWithRunnerUp(t *testing.T) {
 		},
 	})
 
-	res, err := b.FindTool(context.Background(), "search confluence wiki")
+	res, err := b.FindTool(context.Background(), "search wiki pages for internal documentation")
 	if err != nil {
 		t.Fatalf("FindTool() error = %v", err)
 	}
 	if res.Decision != contract.DecisionUse {
 		t.Fatalf("Decision = %q, want use", res.Decision)
 	}
-	if res.SelectedToolRef != "atlassian.confluence_search" {
-		t.Errorf("SelectedToolRef = %q, want atlassian.confluence_search", res.SelectedToolRef)
+	if res.SelectedToolRef != "atlassian.search_wiki_pages" {
+		t.Errorf("SelectedToolRef = %q, want atlassian.search_wiki_pages", res.SelectedToolRef)
 	}
 	if res.Selected == nil {
 		t.Fatal("Selected is nil")
 	}
-	if res.Selected.ToolRef != "atlassian.confluence_search" {
+	if res.Selected.ToolRef != "atlassian.search_wiki_pages" {
 		t.Errorf("Selected.ToolRef = %q", res.Selected.ToolRef)
 	}
 	if res.Confidence == "" {
@@ -88,10 +97,13 @@ func TestFindTool_UsesTopMatchWithRunnerUp(t *testing.T) {
 		t.Error("Reason should be set")
 	}
 	if len(res.Alternatives) != 1 {
-		t.Errorf("Alternatives len = %d, want 1 (exactly one runner-up)", len(res.Alternatives))
+		t.Fatalf("Alternatives len = %d, want 1 (exactly one relevant runner-up)", len(res.Alternatives))
 	}
-	if res.NextAction == nil || res.NextAction.Tool != "describeTool" {
-		t.Error("NextAction should direct to describeTool")
+	if got := res.Alternatives[0].ToolRef; got != "github.search_wiki" {
+		t.Errorf("runner-up ToolRef = %q, want github.search_wiki", got)
+	}
+	if res.NextAction == nil || res.NextAction.Tool != "findTool" {
+		t.Error("NextAction should direct to findTool")
 	}
 }
 

@@ -38,34 +38,17 @@ func cfgWith(serverIDs ...string) *config.Config {
 	return &config.Config{MCP: mcp}
 }
 
-// deletionSink is available and records deleted refs.
-type deletionSink struct {
-	deleted [][]string
-}
-
-func (d *deletionSink) Available() bool { return true }
-func (d *deletionSink) Upsert(_ context.Context, items []EmbedItem) (int, error) {
-	return len(items), nil
-}
-func (d *deletionSink) Delete(_ context.Context, refs []string) error {
-	d.deleted = append(d.deleted, refs)
-	return nil
-}
-func (d *deletionSink) VectorCount(context.Context) (int, error) { return 1, nil }
-func (d *deletionSink) Persist(context.Context) error            { return nil }
-
-func TestReconcile_VanishedToolIsDeletedFromCatalogAndSink(t *testing.T) {
+func TestReconcile_VanishedToolIsDeletedFromCatalog(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	store := catalog.NewMemory()
 	seedTool(t, store, "srv", "kept")
 	seedTool(t, store, "srv", "vanished")
 
-	sink := &deletionSink{}
 	indexer := New(store, fakeConnector{results: []downstream.Result{{
 		ServerID: "srv",
 		Session:  fakeSession{tools: []*mcpsdk.Tool{{Name: "kept"}}},
-	}}}, WithSink(sink))
+	}}})
 
 	summary := indexer.Run(ctx, cfgWith("srv"))
 	if !summary.OK {
@@ -76,9 +59,6 @@ func TestReconcile_VanishedToolIsDeletedFromCatalogAndSink(t *testing.T) {
 	}
 	if _, ok, _ := store.GetTool(ctx, "srv.kept"); !ok {
 		t.Fatal("srv.kept should survive")
-	}
-	if len(sink.deleted) != 1 || len(sink.deleted[0]) != 1 || sink.deleted[0][0] != "srv.vanished" {
-		t.Fatalf("sink deletions = %+v, want [[srv.vanished]]", sink.deleted)
 	}
 }
 

@@ -3,6 +3,7 @@ package search
 import (
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
@@ -10,7 +11,7 @@ import (
 	"github.com/rokasklive/ozy/internal/catalog"
 )
 
-// field boos weights for BM25 (higher = more important).
+// field boost weights for BM25 (higher = more important).
 const (
 	boostToolRef           = 8.0
 	boostDownstreamName    = 6.0
@@ -44,6 +45,21 @@ func tokenize(text string) []string {
 	return out
 }
 
+// queryTokens drops common English function words and repeated terms, so a
+// long or repetitive query cannot add lexical evidence through filler alone.
+func queryTokens(query string) []string {
+	terms := tokenize(query)
+	seen := make(map[string]bool, len(terms))
+	out := terms[:0]
+	for _, term := range terms {
+		if !stopwords[term] && !seen[term] {
+			out = append(out, term)
+			seen[term] = true
+		}
+	}
+	return out
+}
+
 // fieldTokenizer is a pair of (field name, weight, tokens).
 type fieldTokens struct {
 	name   string
@@ -70,9 +86,15 @@ func extractFields(tool catalog.Tool) []fieldTokens {
 	if tool.Description != "" {
 		out = append(out, fieldTokens{"description", boostDescription, tokenize(tool.Description)})
 	}
+	seen := map[string]bool{
+		"": true, strings.ToLower(strings.TrimSpace(tool.Title)): true,
+		strings.ToLower(strings.TrimSpace(tool.Description)): true,
+	}
 	for _, alias := range tool.CapabilityText {
-		if alias != "" {
+		key := strings.ToLower(strings.TrimSpace(alias))
+		if !seen[key] {
 			out = append(out, fieldTokens{"capabilityAlias", boostCapabilityAlias, tokenize(alias)})
+			seen[key] = true
 		}
 	}
 	if tool.InputSchema != nil {
@@ -121,7 +143,7 @@ type lexicalScorer struct {
 // newLexicalScorer builds corpus stats for a set of tools relative to a query.
 func newLexicalScorer(query string, tools []catalog.Tool) *lexicalScorer {
 	ls := &lexicalScorer{
-		queryTerms: tokenize(query),
+		queryTerms: queryTokens(query),
 		termStats:  make(map[string]termStats),
 	}
 	if len(ls.queryTerms) == 0 {
@@ -233,11 +255,19 @@ func rankTools(query string, tools []catalog.Tool) []RankedEntry {
 	for _, tool := range tools {
 		score, fc := ls.scoreFields(tool)
 		matched := make(map[string]bool)
+		indexedTokens := gatherTokens(tool)
+		serverTerms := tokenize(tool.ServerID)
+		hasSpecificMatch := false
 		for _, qt := range ls.queryTerms {
-			indexedTokens := gatherTokens(tool)
 			if containsToken(indexedTokens, qt) {
 				matched[qt] = true
+				hasSpecificMatch = hasSpecificMatch || (!genericLookupTerms[qt] && !slices.Contains(serverTerms, qt))
 			}
+		}
+		// When some query terms are unmatched, a bare provider name or
+		// lookup verb does not establish fit for the rest of the request.
+		if len(matched) < len(ls.queryTerms) && !hasSpecificMatch {
+			score, fc, matched = 0, nil, nil
 		}
 		entries = append(entries, rankedEntry{
 			tool:            tool,
@@ -300,23 +330,22 @@ const maxReasonTerms = 4
 // is trimmed relative to the real evidence.
 const reasonIdfFloor = 0.4
 
-// reasonStopwords are English function words excluded from reason strings —
-// display only, never from scoring. Small catalogs compress IDF too much for
-// the corpus alone to separate connectives from evidence ("and" at df 30/69
-// still clears any sane relative floor), and presenting "and"/"the" as match
-// evidence makes the ranking read like a toy keyword matcher.
-var reasonStopwords = map[string]bool{
+var genericLookupTerms = map[string]bool{
+	"find": true, "get": true, "list": true, "look": true, "lookup": true, "search": true, "show": true,
+}
+
+// stopwords are English function words that carry little capability evidence.
+var stopwords = map[string]bool{
 	"a": true, "an": true, "and": true, "are": true, "as": true, "at": true,
-	"be": true, "by": true, "for": true, "from": true, "in": true, "is": true,
-	"it": true, "my": true, "of": true, "on": true, "or": true, "the": true,
-	"to": true, "with": true,
+	"be": true, "by": true, "for": true, "from": true, "in": true, "into": true,
+	"is": true, "it": true, "its": true, "me": true, "my": true, "of": true,
+	"on": true, "or": true, "our": true, "so": true, "that": true, "the": true,
+	"this": true, "these": true, "those": true, "to": true, "we": true, "what": true,
+	"where": true, "which": true, "with": true, "you": true, "your": true,
 }
 
 // topSignalTerms returns at most n matched terms ranked by corpus IDF
-// descending: the highest-signal evidence. Function-word stopwords and terms
-// under the relative IDF floor are dropped from the display (scoring is
-// untouched); when only stopwords matched, the strongest of them is kept so a
-// matched entry never shows an empty reason.
+// descending: the highest-signal evidence. Terms below the relative IDF floor are omitted from the explanation.
 func topSignalTerms(terms []string, ls *lexicalScorer, n int) []string {
 	if len(terms) == 0 {
 		return terms
@@ -328,7 +357,7 @@ func topSignalTerms(terms []string, ls *lexicalScorer, n int) []string {
 	floor := ls.termStats[ranked[0]].idf * reasonIdfFloor
 	kept := make([]string, 0, len(ranked))
 	for _, t := range ranked {
-		if !reasonStopwords[t] && ls.termStats[t].idf >= floor {
+		if ls.termStats[t].idf >= floor {
 			kept = append(kept, t)
 		}
 	}

@@ -11,11 +11,13 @@ package eval
 
 import (
 	"context"
-	"sort"
-	"strings"
+	"fmt"
 	"time"
 
+	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/rokasklive/ozy/internal/catalog"
+	"github.com/rokasklive/ozy/internal/index"
 )
 
 // Corpus is the fully loaded, validated eval corpus.
@@ -61,6 +63,10 @@ type CatalogTool struct {
 const (
 	CategoryLexical     = "lexical"
 	CategorySemantic    = "semantic"
+	CategoryNatural     = "natural"
+	CategoryTransfer    = "transfer"
+	CategoryDocuments   = "documents"
+	CategoryCalendar    = "calendar"
 	CategoryNoMatch     = "no_match"
 	CategoryAmbiguous   = "ambiguous"
 	CategoryWrongServer = "wrong_server"
@@ -124,46 +130,10 @@ type ErgonomicsCase struct {
 	Rationale       string         `json:"rationale"`
 }
 
-// IndexedText is the natural-language text embedded for the semantic leg. It
-// mirrors the SPEC.md §10.2 indexed fields a real index run would push to the
-// sidecar, so the eval embeds tools the same way production does.
-func (t CatalogTool) IndexedText() string {
-	var b strings.Builder
-	b.WriteString(t.Title)
-	if t.Description != "" {
-		b.WriteString(". ")
-		b.WriteString(t.Description)
-	}
-	b.WriteString(" [")
-	b.WriteString(t.ServerID)
-	b.WriteString(".")
-	b.WriteString(t.Name)
-	b.WriteString("]")
-	if props := schemaPropertyNames(t.InputSchema); len(props) > 0 {
-		b.WriteString(" Fields: ")
-		b.WriteString(strings.Join(props, ", "))
-	}
-	return b.String()
-}
-
-// schemaPropertyNames returns the sorted property names of a JSON-schema object.
-func schemaPropertyNames(schema map[string]any) []string {
-	props, ok := schema["properties"].(map[string]any)
-	if !ok {
-		return nil
-	}
-	names := make([]string, 0, len(props))
-	for n := range props {
-		names = append(names, n)
-	}
-	sort.Strings(names)
-	return names
-}
-
 // validCategory reports whether c is a known discovery category.
 func validCategory(c string) bool {
 	switch c {
-	case CategoryLexical, CategorySemantic, CategoryNoMatch, CategoryAmbiguous, CategoryWrongServer:
+	case CategoryLexical, CategorySemantic, CategoryNatural, CategoryTransfer, CategoryDocuments, CategoryCalendar, CategoryNoMatch, CategoryAmbiguous, CategoryWrongServer:
 		return true
 	default:
 		return false
@@ -217,19 +187,19 @@ func (c *Corpus) Store() (catalog.Store, error) {
 		if !ok {
 			st = catalog.ServerOnline
 		}
-		if err := store.PutTool(ctx, catalog.Tool{
-			ToolRef:            t.ToolRef,
-			ServerID:           t.ServerID,
-			DownstreamToolName: t.Name,
-			Title:              t.Title,
-			Description:        t.Description,
-			InputSchema:        t.InputSchema,
-			ServerStatus:       st,
-			CallableNow:        st == catalog.ServerOnline,
-			ReadOnly:           t.ReadOnly,
-			Freshness:          catalog.FreshnessFresh,
-			LastIndexedAt:      time.Now(),
-		}); err != nil {
+		tool, err := index.NormalizeTool(t.ServerID, &mcpsdk.Tool{
+			Name: t.Name, Title: t.Title, Description: t.Description, InputSchema: t.InputSchema,
+			Annotations: &mcpsdk.ToolAnnotations{ReadOnlyHint: t.ReadOnly},
+		}, time.Now())
+		if err != nil {
+			return nil, fmt.Errorf("catalog tool %q: %w", t.ToolRef, err)
+		}
+		if t.ToolRef != tool.ToolRef {
+			return nil, fmt.Errorf("catalog tool %q: server and name produce reference %q", t.ToolRef, tool.ToolRef)
+		}
+		tool.ServerStatus = st
+		tool.CallableNow = st == catalog.ServerOnline
+		if err := store.PutTool(ctx, tool); err != nil {
 			return nil, err
 		}
 	}

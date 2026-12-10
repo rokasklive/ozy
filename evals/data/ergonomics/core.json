@@ -1,13 +1,13 @@
 {
   "version": 1,
-  "_note": "Agent-ergonomics cases: representative findTool / describeTool / callTool inputs exercised on BOTH the CLI (--format json) and the in-process MCP adapter. The harness applies structural §4.5/§9/§13 checks to the broker response (every result is an explicit decision with a grounded, actionable next step; every error carries a type and a retry disposition; responses stay within budget) and asserts CLI↔MCP parity (same decision, toolRef, and error type). `expectDecision`/`expectErrorType` are optional anchors documenting intent; the conformance checks run regardless. See evals/METHODOLOGY.md#agent-ergonomics-and-parity.",
+  "_note": "Agent-ergonomics cases: representative findTool query/reference and callTool inputs exercised on BOTH the CLI (--format json) and the in-process MCP adapter. The harness applies structural §4.5/§9/§13 checks to the broker response (every result is an explicit decision with a grounded, actionable next step; every error carries a type and a retry disposition; responses stay within budget) and asserts CLI↔MCP parity (same decision, toolRef, and error type). `expectDecision`/`expectErrorType` are optional anchors documenting intent; the conformance checks run regardless. See evals/METHODOLOGY.md#agent-ergonomics-and-parity.",
   "cases": [
     {
       "name": "find-broadcast-to-team",
       "kind": "find",
       "query": "let the whole team know the release shipped",
       "expectDecision": "use",
-      "rationale": "A clear capability query should yield a confident decision with a describeTool next action."
+      "rationale": "A clear capability query should yield a confident decision with an actionable next step."
     },
     {
       "name": "find-search-wiki",
@@ -34,7 +34,7 @@
       "name": "describe-known-tool",
       "kind": "describe",
       "toolRef": "confluence.search_pages",
-      "rationale": "describeTool on a cataloged ref returns its schema; CLI and MCP must agree on the toolRef."
+      "rationale": "findTool with a cataloged reference returns its schema; CLI and MCP must agree on the toolRef."
     },
     {
       "name": "describe-unknown-tool",

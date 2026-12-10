@@ -44,18 +44,11 @@ const starterConfig = `{
     // }
   },
 
-  "embedding": {
-    "provider": "python-local",
-    "required": false
-  },
-
   "search": {
     "lexical": {
       "enabled": true
     },
-    // Semantic search is on by default (hybrid lexical+semantic). It is not
-    // required: if no embedding backend is available, Ozy degrades to
-    // lexical-only. The installer provisions a managed Python venv for it.
+    // Hybrid search uses the model bundled with Ozy.
     "semantic": {
       "enabled": true,
       "required": false
@@ -67,15 +60,12 @@ const starterConfig = `{
       "maxResults": 5,
       "includeFullSchemas": false
     },
-    "describeTool": {
-      "includeExamples": true
-    },
     "callTool": {
       "maxResultBytes": 65536
     }
   },
 
-  // The result cache memoizes findTool/describeTool results and read-only
+  // The result cache memoizes findTool query and reference results and read-only
   // callTool results within a TTL to cut redundant work. callTool is cached
   // ONLY for tools whose downstream readOnlyHint is true — write tools always
   // run live. On by default; set "enabled": false to disable.
@@ -85,9 +75,8 @@ const starterConfig = `{
     "maxEntries": 1024
   },
 
-  // The capability breadcrumb appends a short, bounded list of your configured
-  // downstream servers to the findTool description, so an agent sees what Ozy
-  // can reach before its first call. On by default; set it to false to opt out.
+  // Advertise enabled downstream servers and a few indexed tool names
+  // so clients know which capabilities to look up with findTool.
   "surface": {
     "capabilityBreadcrumb": true
   }

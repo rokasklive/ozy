@@ -1,0 +1,25 @@
+{"intent": "drop a note in #release saying the deploy is done", "category": "natural", "acceptable": ["slack.post_message"], "rationale": "The request is to notify people with a new chat message."}
+{"intent": "fish out our conversation about the revised quote in Slack", "category": "natural", "acceptable": ["slack.search_messages"], "rationale": "The request is to find an existing conversation in Slack."}
+{"intent": "block half an hour on my calendar for a design review", "category": "natural", "acceptable": ["gcalendar.create_event"], "rationale": "The request is to add an appointment or reserve time on the calendar."}
+{"intent": "what appointments do I have first thing on Monday", "category": "natural", "acceptable": ["gcalendar.list_events"], "rationale": "The request is to inspect existing appointments within a time window."}
+{"intent": "raise a defect about the sign-up screen in the Jira project", "category": "natural", "acceptable": ["jira.create_issue"], "rationale": "The request is to report a new Jira defect."}
+{"intent": "reply on Jira ticket APP-38 with the reproduction notes", "category": "natural", "acceptable": ["jira.add_comment"], "rationale": "The request is to add a reply to an existing Jira issue."}
+{"intent": "show me outstanding bugs in the Jira project", "category": "natural", "acceptable": ["jira.search_issues"], "rationale": "The request is to find existing issues in Jira."}
+{"intent": "what datasets can I run a SELECT against in Postgres", "category": "natural", "acceptable": ["postgres.list_tables"], "rationale": "The request is to list available database relations rather than read their rows."}
+{"intent": "fetch all accounts that signed up today from Postgres", "category": "natural", "acceptable": ["postgres.run_query"], "rationale": "The request is to retrieve matching database rows with a read-only query."}
+{"intent": "where is parseConfig declared in the OpenGrok index", "category": "natural", "acceptable": ["opengrok.get_definition"], "rationale": "The request is for the location where a code symbol is declared."}
+{"intent": "see what that directory on my computer contains", "category": "natural", "acceptable": ["filesystem.list_directory"], "rationale": "The request is to enumerate the contents of a local directory."}
+{"intent": "put this text on disk so I can read it after restarting", "category": "natural", "acceptable": ["filesystem.write_file"], "rationale": "The request is to save content to the local filesystem."}
+{"intent": "where is tomorrow's first meeting listed", "category": "natural", "acceptable": ["gcalendar.list_events"], "rationale": "The request is to inspect existing appointments within a time window."}
+{"intent": "notify the release crew that the sandbox is open", "category": "natural", "acceptable": ["slack.post_message"], "rationale": "The request is to notify people with a new chat message."}
+{"intent": "make an appointment for Friday morning", "category": "natural", "acceptable": ["gcalendar.create_event"], "rationale": "The request is to add an appointment or reserve time on the calendar."}
+{"intent": "see which folders are under /tmp/build", "category": "natural", "acceptable": ["filesystem.list_directory"], "rationale": "The request is to enumerate the contents of a local directory."}
+{"intent": "show me the method declaration for validateOrder", "category": "natural", "acceptable": ["opengrok.get_definition"], "rationale": "The request is for the location where a code symbol is declared."}
+{"intent": "send the invoice to Robin by email", "category": "natural", "acceptable": ["gmail.send_email"], "rationale": "The request is to deliver a new email."}
+{"intent": "start a PR to land the fix on GitHub", "category": "natural", "acceptable": ["github.create_pull_request"], "rationale": "The request is to open a new pull request in GitHub."}
+{"intent": "look up the login regressions in Jira", "category": "natural", "acceptable": ["jira.search_issues"], "rationale": "The request is to find existing issues in Jira."}
+{"intent": "find the old thread about renewing the subscription in Slack", "category": "natural", "acceptable": ["slack.search_messages"], "rationale": "The request is to find an existing conversation in Slack."}
+{"intent": "which relations are available in Postgres", "category": "natural", "acceptable": ["postgres.list_tables"], "rationale": "The request is to list available database relations rather than read their rows."}
+{"intent": "give me every subscription ending this month from Postgres", "category": "natural", "acceptable": ["postgres.run_query"], "rationale": "The request is to retrieve matching database rows with a read-only query."}
+{"intent": "leave the deployment notes on the machine so I can read them later", "category": "natural", "acceptable": ["filesystem.write_file"], "rationale": "The request is to save content to the local filesystem."}
+{"intent": "what was in the email from Priya in Gmail", "category": "natural", "acceptable": ["gmail.search_emails"], "rationale": "The request is to find a received email in Gmail."}

@@ -10,10 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rokasklive/ozy/internal/broker"
 	"github.com/rokasklive/ozy/internal/catalog"
 	"github.com/rokasklive/ozy/internal/config"
-	"github.com/rokasklive/ozy/internal/contract"
 )
 
 // captureLogger returns a logger writing structured text into buf for assertions.
@@ -73,19 +71,16 @@ func TestStart_ReportsReady(t *testing.T) {
 	}
 }
 
-func TestStart_SemanticDisabledDoesNotProvision(t *testing.T) {
+func TestStart_SemanticDisabledDoesNotLoadModel(t *testing.T) {
 	t.Parallel()
 	cfg := &config.Loaded{Resolved: &config.Config{Version: 1}}
 	cfg.Resolved.Search.Semantic.Enabled = false
 	d := NewWithStore(cfg, catalog.NewMemory())
-	if d.SemanticDegraded() {
-		t.Error("SemanticDegraded() = true with semantic disabled, want false")
-	}
 
 	d.Start(context.Background())
 
-	if d.sidecarProvisioned {
-		t.Error("Start provisioned a sidecar with semantic disabled, want lexical-only")
+	if d.vectors != nil {
+		t.Error("Start loaded an embedding index with semantic disabled, want lexical-only")
 	}
 }
 
@@ -165,109 +160,7 @@ func TestStart_IndexingFailureStillReportsReady(t *testing.T) {
 	}
 }
 
-func TestStart_SemanticEnabledNoSidecar_Degrades(t *testing.T) {
-	// Redirect the venv to an empty temp dir and cancel the context so
-	// provisioning fails fast without touching the user's real sidecar.
-	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	cfg := &config.Loaded{Resolved: &config.Config{Version: 1}}
-	cfg.Resolved.Search.Semantic.Enabled = true
-	d := NewWithStore(cfg, catalog.NewMemory())
-	if !d.SemanticDegraded() {
-		t.Error("SemanticDegraded() = false, want true when semantic enabled but no sidecar provisioned")
-	}
-	log, buf := captureLogger()
-	d.SetLogger(log)
-
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	d.Start(ctx)
-
-	if !d.SemanticDegraded() {
-		t.Error("SemanticDegraded() = false after failed provisioning, want true")
-	}
-	if !strings.Contains(buf.String(), "lexical") {
-		t.Errorf("daemon should surface lexical-only degradation: %q", buf.String())
-	}
-}
-
-// TestStart_DegradeLogsCauseAndActionWithoutSecret covers the runtime-logging
-// contract: a degradation record names a cause and a next action, and a
-// configured secret never appears in any emitted record.
-func TestStart_DegradeLogsCauseAndActionWithoutSecret(t *testing.T) {
-	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	const secret = "super-secret-token-xyz"
-	cfg := &config.Loaded{Resolved: &config.Config{Version: 1}}
-	cfg.Resolved.Search.Semantic.Enabled = true
-	cfg.Resolved.MCP = map[string]config.ServerConfig{
-		"x": {URL: "http://127.0.0.1:1/mcp", Headers: map[string]string{"Authorization": secret}, Enabled: true},
-	}
-	d := NewWithStore(cfg, catalog.NewMemory())
-	log, buf := captureLogger()
-	d.SetLogger(log)
-
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	d.Start(ctx)
-
-	out := buf.String()
-	if !strings.Contains(out, "reason=") {
-		t.Errorf("degradation log missing a cause: %q", out)
-	}
-	if !strings.Contains(out, "action=") {
-		t.Errorf("degradation log missing an action: %q", out)
-	}
-	if strings.Contains(out, secret) {
-		t.Errorf("log leaked a configured secret value: %q", out)
-	}
-}
-
-func TestShutdown_SafeWithoutSidecar(t *testing.T) {
-	t.Parallel()
-	d := NewWithStore(&config.Loaded{Resolved: &config.Config{Version: 1}}, catalog.NewMemory())
-	// No sidecar was provisioned; Shutdown must be a safe, idempotent no-op.
-	d.Shutdown()
-	d.Shutdown()
-}
-
-// stubBroker is a do-nothing broker used to assert the swap mechanism.
-type stubBroker struct{ id string }
-
-func (stubBroker) FindTool(context.Context, string) (*contract.FindResult, error) { return nil, nil }
-func (stubBroker) DescribeTool(context.Context, string) (*contract.DescribeResult, error) {
-	return nil, nil
-}
-func (stubBroker) CallTool(context.Context, string, map[string]any) (*contract.CallResult, error) {
-	return nil, nil
-}
-func (stubBroker) List(context.Context) (*contract.ListResult, error) { return nil, nil }
-
-// TestSetBroker_SwapVisibleAndRaceFree covers the new atomic broker handle: a
-// swap is immediately visible to Broker(), and concurrent swap+read is race-free
-// (run under -race). This is the seam that lets a background provisioning pass
-// upgrade a serving adapter from lexical to hybrid in place.
-func TestSetBroker_SwapVisibleAndRaceFree(t *testing.T) {
-	t.Parallel()
-	d := NewWithStore(&config.Loaded{Resolved: &config.Config{Version: 1}}, catalog.NewMemory())
-	sb := stubBroker{id: "swapped"}
-	d.setBroker(sb)
-	if got := d.Broker(); got != broker.Broker(sb) {
-		t.Errorf("Broker() did not reflect the swap: got %#v", got)
-	}
-
-	done := make(chan struct{})
-	go func() {
-		for i := 0; i < 1000; i++ {
-			d.setBroker(stubBroker{id: "x"})
-		}
-		close(done)
-	}()
-	for i := 0; i < 1000; i++ {
-		_ = d.Broker()
-	}
-	<-done
-}
-
-func TestIndex_SemanticDisabled_RunsLexicalWithoutProvisioning(t *testing.T) {
+func TestIndex_SemanticDisabled_RunsLexical(t *testing.T) {
 	t.Parallel()
 	cfg := &config.Loaded{Resolved: &config.Config{Version: 1}}
 	cfg.Resolved.Search.Semantic.Enabled = false
@@ -277,55 +170,12 @@ func TestIndex_SemanticDisabled_RunsLexicalWithoutProvisioning(t *testing.T) {
 	if summary == nil {
 		t.Fatal("Index() returned nil summary")
 	}
-	if d.sidecarProvisioned {
-		t.Error("Index() provisioned a sidecar with semantic disabled, want lexical-only")
+	if d.vectors != nil {
+		t.Error("Index() loaded an embedding index with semantic disabled, want lexical-only")
 	}
 	// No sink wired, so nothing is embedded. (Sink wiring on the available path
 	// is covered by internal/index sink tests and the end-to-end check.)
 	if summary.EmbeddedCount != 0 || summary.VectorCount != 0 {
 		t.Errorf("embedded=%d vectors=%d, want 0/0 with semantic disabled", summary.EmbeddedCount, summary.VectorCount)
-	}
-}
-
-func TestIndex_SemanticEnabledButProvisioningFails_Degrades(t *testing.T) {
-	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	cfg := &config.Loaded{Resolved: &config.Config{Version: 1}}
-	cfg.Resolved.Search.Semantic.Enabled = true
-	d := NewWithStore(cfg, catalog.NewMemory())
-
-	// A cancelled context makes provisioning/health fail fast, so Index falls
-	// back to the lexical path and reports degraded — without hanging on a real
-	// model download.
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	summary := d.Index(ctx)
-	if summary == nil {
-		t.Fatal("Index() returned nil summary")
-	}
-	if !d.SemanticDegraded() {
-		t.Error("SemanticDegraded() = false, want true when provisioning fails")
-	}
-	if d.semanticReason == "" {
-		t.Error("semanticReason is empty, want a specific degraded cause")
-	}
-}
-
-func TestSemanticDegraded_FalseWhenDisabled(t *testing.T) {
-	t.Parallel()
-	cfg := &config.Loaded{Resolved: &config.Config{Version: 1}}
-	cfg.Resolved.Search.Semantic.Enabled = false
-	d := NewWithStore(cfg, catalog.NewMemory())
-	if d.SemanticDegraded() {
-		t.Error("SemanticDegraded() = true when semantic disabled")
-	}
-}
-
-func TestSemanticDegraded_TrueWhenEnabledButUnavailable(t *testing.T) {
-	t.Parallel()
-	cfg := &config.Loaded{Resolved: &config.Config{Version: 1}}
-	cfg.Resolved.Search.Semantic.Enabled = true
-	d := NewWithStore(cfg, catalog.NewMemory())
-	if !d.SemanticDegraded() {
-		t.Error("SemanticDegraded() = false when semantic enabled but no sidecar")
 	}
 }

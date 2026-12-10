@@ -56,21 +56,14 @@ func NewDepChecker() DepChecker {
 
 // Check runs every detection and returns the dependency report in display order.
 func (d DepChecker) Check() []Dependency {
-	python := d.checkPython()
-	return []Dependency{
-		d.checkGo(),
-		d.checkGit(),
-		python,
-		d.checkSQLite(),
-		semanticFrom(python),
-	}
+	return []Dependency{d.checkGo(), d.checkGit()}
 }
 
 func (d DepChecker) checkGo() Dependency {
 	dep := Dependency{
 		Name:     "Go toolchain",
 		Required: true,
-		Wanted:   "1.26+",
+		Wanted:   "1.27+",
 		Why:      "builds the ozy binary from source",
 		Fallback: "cannot install ozy; install Go from https://go.dev/dl",
 	}
@@ -80,7 +73,7 @@ func (d DepChecker) checkGo() Dependency {
 		return dep
 	}
 	dep.Detected = firstVersion(out)
-	dep.Status = statusFor(dep.Detected, 1, 26)
+	dep.Status = statusFor(dep.Detected, 1, 27)
 	return dep
 }
 
@@ -100,77 +93,6 @@ func (d DepChecker) checkGit() Dependency {
 	return dep
 }
 
-func (d DepChecker) checkPython() Dependency {
-	dep := Dependency{
-		Name:      "Python",
-		Required:  false,
-		Wanted:    "3.11+",
-		Why:       "runs the embedding sidecar for semantic search",
-		CanManage: true,
-		Fallback:  "semantic search is unavailable; Ozy runs lexical-only",
-	}
-	for _, name := range []string{"uv", "python3", "python"} {
-		if _, err := d.look(name); err != nil {
-			continue
-		}
-		if name == "uv" {
-			// uv can provision a managed 3.11+ interpreter even if none is installed.
-			dep.Detected = "via uv"
-			dep.Status = DepOK
-			return dep
-		}
-		out, err := d.run(name, "--version")
-		if err != nil {
-			continue
-		}
-		dep.Detected = firstVersion(out)
-		dep.Status = statusFor(dep.Detected, 3, 11)
-		return dep
-	}
-	dep.Status = DepMissing
-	return dep
-}
-
-func (d DepChecker) checkSQLite() Dependency {
-	dep := Dependency{
-		Name:     "SQLite",
-		Required: false,
-		Why:      "the tool index uses SQLite; the driver is bundled in the binary",
-		Fallback: "none needed — the sqlite3 CLI is optional, used only for inspection",
-	}
-	if _, err := d.look("sqlite3"); err != nil {
-		dep.Status = DepMissing
-		dep.Detected = ""
-		return dep
-	}
-	dep.Detected = firstVersion(mustOut(d.run("sqlite3", "--version")))
-	dep.Status = DepOK
-	return dep
-}
-
-// semanticFrom derives the semantic-backend availability from the Python row,
-// since the installer provisions the venv from whatever Python it finds.
-func semanticFrom(python Dependency) Dependency {
-	dep := Dependency{
-		Name:      "Semantic backend",
-		Required:  false,
-		Why:       "FastEmbed + vector store for semantic/hybrid search",
-		CanManage: true,
-		Fallback:  "Ozy runs lexical-only until a Python toolchain is available",
-	}
-	if python.Status == DepMissing {
-		dep.Status = DepMissing
-		return dep
-	}
-	// Provisioned on demand; mark available since a usable interpreter exists.
-	dep.Status = DepOK
-	dep.Detected = "provisionable"
-	return dep
-}
-
-var versionRe = regexp.MustCompile(`\d+\.\d+(\.\d+)?`)
-
-// firstVersion extracts the first dotted version number from tool output.
 func firstVersion(s string) string {
 	return versionRe.FindString(strings.TrimSpace(s))
 }
@@ -205,3 +127,5 @@ func majorMinor(v string) (int, int, bool) {
 	}
 	return major, minor, true
 }
+
+var versionRe = regexp.MustCompile(`\d+\.\d+(\.\d+)?`)

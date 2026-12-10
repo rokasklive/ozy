@@ -1,25 +1,43 @@
 {
   "schema": "ozy-eval/v1",
-  "generatedAt": "2026-06-14T17:52:43.771621+03:00",
+  "generatedAt": "2026-12-02T19:44:31.705692+02:00",
   "provenance": {
     "corpusVersion": 1,
-    "model": "lexical-only",
-    "semanticRan": false,
+    "model": "real-embedding (hybrid)",
+    "semanticRan": true,
     "tokenEstimator": "chars/4 heuristic",
-    "gitCommit": "unknown",
-    "host": "Rokass-Mac-mini.lan"
+    "gitCommit": "269e88a391751b8872e8b4afedf1254a7285c13c",
+    "host": "darwin/arm64"
   },
   "discovery": {
     "overall": {
-      "n": 30,
-      "top1": 0.64,
-      "top3": 0.76,
-      "mrr": 0.7236280193236715,
-      "noMatchCorrectness": 0.2
+      "n": 200,
+      "top1": 1,
+      "top3": 1,
+      "mrr": 1,
+      "noMatchCorrectness": 1
     },
     "byCategory": {
       "ambiguous": {
         "n": 3,
+        "top1": 1,
+        "top3": 1,
+        "mrr": 1
+      },
+      "calendar": {
+        "n": 20,
+        "top1": 1,
+        "top3": 1,
+        "mrr": 1
+      },
+      "core_valid": {
+        "n": 25,
+        "top1": 1,
+        "top3": 1,
+        "mrr": 1
+      },
+      "documents": {
+        "n": 18,
         "top1": 1,
         "top3": 1,
         "mrr": 1
@@ -30,24 +48,36 @@
         "top3": 1,
         "mrr": 1
       },
+      "natural": {
+        "n": 25,
+        "top1": 1,
+        "top3": 1,
+        "mrr": 1
+      },
       "no_match": {
-        "n": 5,
+        "n": 88,
         "top1": 0,
         "top3": 0,
         "mrr": 0,
-        "noMatchCorrectness": 0.2
+        "noMatchCorrectness": 1
       },
       "semantic": {
         "n": 8,
-        "top1": 0,
-        "top3": 0.25,
-        "mrr": 0.1988375603864734
+        "top1": 1,
+        "top3": 1,
+        "mrr": 1
+      },
+      "transfer": {
+        "n": 24,
+        "top1": 1,
+        "top3": 1,
+        "mrr": 1
       },
       "wrong_server": {
         "n": 4,
-        "top1": 0.75,
+        "top1": 1,
         "top3": 1,
-        "mrr": 0.875
+        "mrr": 1
       }
     }
   },
@@ -75,34 +105,131 @@
   "tokenEconomy": {
     "estimator": "chars/4 heuristic",
     "directStartupTokens": 1647,
-    "ozyStartupTokens": 235,
-    "startupReductionRatio": 0.8573163327261688,
+    "ozyStartupTokens": 276,
+    "startupReductionRatio": 0.8324225865209471,
     "directTokensToSuccess": 1660,
-    "ozyTokensToSuccess": 645,
-    "largestPayloadTokens": 231,
-    "brokerCalls": 3
+    "ozyTokensToSuccess": 634,
+    "largestPayloadTokens": 307,
+    "brokerCalls": 2
   },
   "performance": {
     "lexical": {
       "n": 100,
-      "p50Micros": 464.166,
-      "p95Micros": 713.25,
-      "opsPerSec": 1978.5459926667963
+      "p50Micros": 227.25,
+      "p95Micros": 240.834,
+      "opsPerSec": 4366.899565065537
     },
     "fusion": {
       "n": 100,
-      "p50Micros": 0.041,
-      "p95Micros": 0.042,
-      "opsPerSec": 17519271.19831815
+      "p50Micros": 0.042,
+      "p95Micros": 0.25,
+      "opsPerSec": 8855827.13425434
     },
     "endToEnd": {
       "n": 100,
-      "p50Micros": 442.875,
-      "p95Micros": 726.125,
-      "opsPerSec": 2021.0781473714403
+      "p50Micros": 225.292,
+      "p95Micros": 269.834,
+      "opsPerSec": 3993.3177418235423
+    },
+    "semantic": {
+      "n": 100,
+      "p50Micros": 58708.834,
+      "p95Micros": 135573.167,
+      "opsPerSec": 14.200729008624387
     }
   },
+  "cache": {
+    "estimator": "chars/4 heuristic",
+    "cacheableOps": 6,
+    "servedFromCache": 3,
+    "delegatedOps": 5,
+    "redundantCallReduction": 0.5,
+    "workloadResponseTokens": 1134,
+    "executedResponseTokens": 614,
+    "tokensAvoided": 520
+  },
+  "hygiene": [
+    {
+      "intent": "give everyone a heads up that the release is out",
+      "category": "semantic",
+      "issue": "lexical-only search already qualifies an acceptable tool at rank one (slack.post_message)"
+    },
+    {
+      "intent": "what's on my schedule for tomorrow",
+      "category": "semantic",
+      "issue": "lexical-only search already qualifies an acceptable tool at rank one (gcalendar.list_events)"
+    },
+    {
+      "intent": "trace parseConfig back to its declaration",
+      "category": "semantic",
+      "issue": "lexical-only search already qualifies an acceptable tool at rank one (opengrok.get_definition)"
+    },
+    {
+      "intent": "track down the chat where we discussed pricing",
+      "category": "semantic",
+      "issue": "lexical-only search already qualifies an acceptable tool at rank one (slack.search_messages)"
+    },
+    {
+      "intent": "pull up the customer records from the warehouse",
+      "category": "semantic",
+      "issue": "lexical-only search already qualifies an acceptable tool at rank one (postgres.run_query)"
+    },
+    {
+      "intent": "file a bug for the broken checkout flow",
+      "category": "semantic",
+      "issue": "lexical-only search already qualifies an acceptable tool at rank one (jira.create_issue)"
+    }
+  ],
   "gates": [
+    {
+      "name": "discovery.calendar.top1",
+      "comparator": "min",
+      "threshold": 0.95,
+      "actual": 1,
+      "pass": true
+    },
+    {
+      "name": "discovery.calendar.top3",
+      "comparator": "min",
+      "threshold": 0.95,
+      "actual": 1,
+      "pass": true
+    },
+    {
+      "name": "discovery.core_valid.top1",
+      "comparator": "min",
+      "threshold": 0.45,
+      "actual": 1,
+      "pass": true
+    },
+    {
+      "name": "discovery.core_valid.top3",
+      "comparator": "min",
+      "threshold": 0.65,
+      "actual": 1,
+      "pass": true
+    },
+    {
+      "name": "discovery.core_valid.mrr",
+      "comparator": "min",
+      "threshold": 0.55,
+      "actual": 1,
+      "pass": true
+    },
+    {
+      "name": "discovery.documents.top1",
+      "comparator": "min",
+      "threshold": 0.94,
+      "actual": 1,
+      "pass": true
+    },
+    {
+      "name": "discovery.documents.top3",
+      "comparator": "min",
+      "threshold": 0.94,
+      "actual": 1,
+      "pass": true
+    },
     {
       "name": "discovery.lexical.top1",
       "comparator": "min",
@@ -125,58 +252,80 @@
       "pass": true
     },
     {
+      "name": "discovery.natural.top1",
+      "comparator": "min",
+      "threshold": 0.92,
+      "actual": 1,
+      "pass": true
+    },
+    {
+      "name": "discovery.natural.top3",
+      "comparator": "min",
+      "threshold": 0.92,
+      "actual": 1,
+      "pass": true
+    },
+    {
+      "name": "discovery.no_match.noMatchCorrectness",
+      "comparator": "min",
+      "threshold": 1,
+      "actual": 1,
+      "pass": true
+    },
+    {
       "name": "discovery.overall.top1",
       "comparator": "min",
-      "threshold": 0.45,
-      "actual": 0.64,
+      "threshold": 0.84,
+      "actual": 1,
       "pass": true
     },
     {
       "name": "discovery.overall.top3",
       "comparator": "min",
-      "threshold": 0.65,
-      "actual": 0.76,
-      "pass": true
-    },
-    {
-      "name": "discovery.overall.mrr",
-      "comparator": "min",
-      "threshold": 0.55,
-      "actual": 0.7236280193236715,
+      "threshold": 0.84,
+      "actual": 1,
       "pass": true
     },
     {
       "name": "discovery.semantic.top1",
       "comparator": "min",
-      "threshold": 0.35,
-      "actual": 0,
-      "pass": false,
-      "skipped": true,
-      "skipReason": "semantic leg did not run"
+      "threshold": 0.875,
+      "actual": 1,
+      "pass": true
     },
     {
       "name": "discovery.semantic.top3",
       "comparator": "min",
-      "threshold": 0.5,
-      "actual": 0.25,
-      "pass": false,
-      "skipped": true,
-      "skipReason": "semantic leg did not run"
+      "threshold": 0.875,
+      "actual": 1,
+      "pass": true
     },
     {
       "name": "discovery.semantic.mrr",
       "comparator": "min",
-      "threshold": 0.45,
-      "actual": 0.1988375603864734,
-      "pass": false,
-      "skipped": true,
-      "skipReason": "semantic leg did not run"
+      "threshold": 0.875,
+      "actual": 1,
+      "pass": true
+    },
+    {
+      "name": "discovery.transfer.top1",
+      "comparator": "min",
+      "threshold": 1,
+      "actual": 1,
+      "pass": true
+    },
+    {
+      "name": "discovery.transfer.top3",
+      "comparator": "min",
+      "threshold": 1,
+      "actual": 1,
+      "pass": true
     },
     {
       "name": "discovery.wrong_server.top1",
       "comparator": "min",
       "threshold": 0.5,
-      "actual": 0.75,
+      "actual": 1,
       "pass": true
     },
     {
@@ -267,7 +416,14 @@
       "name": "tokens.startupReduction",
       "comparator": "min",
       "threshold": 0.5,
-      "actual": 0.8573163327261688,
+      "actual": 0.8324225865209471,
+      "pass": true
+    },
+    {
+      "name": "cache.redundantCallReduction",
+      "comparator": "min",
+      "threshold": 0.4,
+      "actual": 0.5,
       "pass": true
     }
   ],

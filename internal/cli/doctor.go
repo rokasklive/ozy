@@ -13,120 +13,8 @@ import (
 	"github.com/rokasklive/ozy/internal/config"
 	"github.com/rokasklive/ozy/internal/contract"
 	"github.com/rokasklive/ozy/internal/downstream"
-	"github.com/rokasklive/ozy/internal/sidecar"
+	"github.com/rokasklive/ozy/internal/embedding"
 )
-
-// SidecarStatus is the embedding-subsystem health snapshot rendered by
-// `ozy doctor`. Available=true means the Python sidecar is up and answered
-// health/stats. Available=false means lexical-only mode is in effect (the
-// Reason field carries the cause).
-type SidecarStatus struct {
-	Available   bool
-	Model       string
-	Dim         int
-	Backend     string
-	ToolCount   int
-	VectorCount int
-	Reason      string
-}
-
-// SidecarInspector returns the current embedding-subsystem status. The default
-// (unset) inspector always reports Unavailable so `ozy doctor` renders the
-// lexical-only notice without depending on the sidecar package. The sidecar
-// package overrides this in an init() to wire the real probe.
-type SidecarInspector func(ctx context.Context) SidecarStatus
-
-// sidecarInspector is the active inspector. Tests override it via
-// OverrideSidecarInspector; production code uses the sentinel default and
-// runDoctor wires the real probe when semantic search is enabled.
-var sidecarInspector SidecarInspector = func(_ context.Context) SidecarStatus {
-	return SidecarStatus{Available: false, Reason: "semantic unavailable (lexical-only)"}
-}
-
-// sidecarInspectorOverridden is set true when a test overrides the inspector.
-// runDoctor uses it to decide whether to wire the real sidecar probe.
-var sidecarInspectorOverridden bool
-
-// OverrideSidecarInspector replaces the default inspector. Tests use this to
-// inject fakes. Production code should never call this.
-func OverrideSidecarInspector(f SidecarInspector) {
-	sidecarInspector = f
-	sidecarInspectorOverridden = true
-}
-
-// newSidecarProbe returns a SidecarInspector that provisions and
-// health-checks the Python embedding sidecar, returning the real status
-// that `ozy doctor` reports. It uses the provisioned venv directory as
-// the data directory so real vector and tool counts are visible.
-// Provisioning honours the marker-based cache: a previously-provisioned
-// venv skips the venv-creation step and returns in milliseconds.
-func newSidecarProbe(emb config.EmbeddingConfig) SidecarInspector {
-	return func(ctx context.Context) SidecarStatus {
-		resolved, err := sidecar.Provision(ctx, sidecar.ProvisionOptions{
-			Backend: emb.VectorBackend,
-			Model:   emb.Model,
-		})
-		if err != nil {
-			return SidecarStatus{Available: false, Reason: err.Error()}
-		}
-
-		client, err := sidecar.NewClient(sidecar.Options{
-			DataDir: resolved.VenvDir,
-			Backend: emb.VectorBackend,
-			Model:   emb.Model,
-			ProcessOptions: sidecar.ProcessOptions{
-				PythonPath: resolved.PythonPath,
-				SourceDir:  resolved.SourceDir,
-				DataDir:    resolved.VenvDir,
-				Backend:    emb.VectorBackend,
-				Model:      emb.Model,
-			},
-		})
-		if err != nil {
-			return SidecarStatus{Available: false, Reason: "start: " + err.Error()}
-		}
-		defer func() { _ = client.Close() }()
-
-		// Liveness first (fast): a dead sidecar fails here in seconds rather
-		// than holding the warm-up's generous deadline.
-		lctx, lcancel := context.WithTimeout(ctx, sidecarLivenessTimeout)
-		hr := client.Health(lctx)
-		lcancel()
-		if !hr.OK {
-			return SidecarStatus{Available: false, Reason: "health: " + errText(hr.Err)}
-		}
-		// Readiness warm-up: load the model and run a probe query. "Available"
-		// is true only when this succeeds, so doctor reports semantic available
-		// only when vectors are actually queryable — the same predicate the
-		// daemon and `ozy index` use.
-		rr := client.Ready(ctx)
-		if !rr.OK {
-			return SidecarStatus{Available: false, Reason: "warm-up: " + errText(rr.Err)}
-		}
-
-		stats, _ := client.Stats(ctx)
-		return SidecarStatus{
-			Available:   true,
-			Model:       rr.Model,
-			Dim:         rr.Dim,
-			Backend:     rr.Backend,
-			VectorCount: stats.VectorCount,
-			ToolCount:   stats.ToolCount,
-		}
-	}
-}
-
-// sidecarLivenessTimeout bounds the fast liveness probe so a wedged sidecar
-// fails quickly; the readiness warm-up gets its own generous deadline.
-const sidecarLivenessTimeout = 10 * time.Second
-
-// errText renders an error for a status reason, tolerating a nil error.
-func errText(err error) string {
-	if err == nil {
-		return "unknown error"
-	}
-	return err.Error()
-}
 
 // inlineSecretKind names the secret pattern a config value matches, or "" when
 // the value is clean or uses an {env:...} reference. Matching is per
@@ -300,65 +188,41 @@ func (a *app) runDoctor() *contract.DoctorResult {
 		Detail: "ready (run `ozy mcp` to serve)",
 	})
 
-	// Embedding subsystem — Python sidecar health, backend, model, count.
-	// When semantic is enabled and the inspector hasn't been overridden by
-	// tests, wire the real sidecar probe; otherwise use the injected fake.
-	if !sidecarInspectorOverridden && loaded.Resolved.Search.Semantic.Enabled {
-		sidecarInspector = newSidecarProbe(loaded.Resolved.Embedding)
+	embCtx, embCancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer embCancel()
+	check := embeddingCheck(embCtx, loaded.Resolved.Search.Semantic.Enabled, catalogTotal)
+	res.Checks = append(res.Checks, check)
+	if check.Status != contract.CheckOK && loaded.Resolved.Search.Semantic.Required {
+		res.OK = false
 	}
-	// The readiness probe may pay a cold model download on first run, so the
-	// embedding check gets a generous ceiling; the probe's own liveness step
-	// still fails fast on a dead sidecar.
-	embCtx, embCancel := context.WithTimeout(context.Background(), sidecar.DefaultProvisionTimeout)
-	res.Checks = append(res.Checks, embeddingCheck(embCtx, sidecarInspector, catalogTotal))
-	embCancel()
 
 	return res
 }
 
-// embeddingCheck turns a SidecarStatus into one DoctorCheck. The check is OK
-// when the sidecar is up AND vector coverage matches the catalog; WARN otherwise
-// (the user is still served lexical search — degradation is the supported safety
-// net, not a failure). catalogTotal is the catalog tool count for the coverage
-// cross-check.
-func embeddingCheck(ctx context.Context, inspector SidecarInspector, catalogTotal int) contract.DoctorCheck {
-	if inspector == nil {
-		return contract.DoctorCheck{
-			Name:   "embedding",
-			Status: contract.CheckWarn,
-			Detail: "semantic unavailable (lexical-only)",
-		}
+func embeddingCheck(ctx context.Context, enabled bool, catalogTotal int) contract.DoctorCheck {
+	if !enabled {
+		return contract.DoctorCheck{Name: "embedding", Status: contract.CheckOK, Detail: "disabled by configuration"}
 	}
-	st := inspector(ctx)
-	if !st.Available {
-		return contract.DoctorCheck{
-			Name:   "embedding",
-			Status: contract.CheckWarn,
-			Detail: "semantic unavailable (lexical-only)" + reasonSuffix(st.Reason),
-		}
+	path := catalog.DefaultPath()
+	store, err := catalog.NewFile(path)
+	if err != nil {
+		return contract.DoctorCheck{Name: "embedding", Status: contract.CheckWarn, Detail: err.Error()}
 	}
-	// Coverage cross-check: the sidecar is up, but if the catalog holds more
-	// tools than the vector store has vectors, semantic results are partial or
-	// stale. Surface it rather than reporting two independently green checks.
-	if catalogTotal > 0 && st.VectorCount < catalogTotal {
-		return contract.DoctorCheck{
-			Name:   "embedding",
-			Status: contract.CheckWarn,
-			Detail: fmt.Sprintf("partial embedding coverage: %d vectors for %d catalog tools — run `ozy index` to rebuild", st.VectorCount, catalogTotal),
-		}
+	vectors := embedding.New(store, embedding.CachePath(path))
+	defer vectors.Close()
+	if err := vectors.Probe(ctx); err != nil {
+		return contract.DoctorCheck{Name: "embedding", Status: contract.CheckWarn, Detail: "local embedding failed: " + err.Error()}
 	}
-	return contract.DoctorCheck{
-		Name:   "embedding",
-		Status: contract.CheckOK,
-		Detail: fmt.Sprintf("ready; backend=%s model=%s dim=%d vectors=%d catalog_tools=%d", st.Backend, st.Model, st.Dim, st.VectorCount, catalogTotal),
+	count, err := vectors.Coverage(ctx)
+	if err != nil {
+		return contract.DoctorCheck{Name: "embedding", Status: contract.CheckWarn, Detail: err.Error()}
 	}
-}
-
-func reasonSuffix(r string) string {
-	if r == "" {
-		return ""
+	if count < catalogTotal {
+		return contract.DoctorCheck{Name: "embedding", Status: contract.CheckWarn,
+			Detail: fmt.Sprintf("model ready; %d/%d tools cached. The next search rebuilds missing embeddings.", count, catalogTotal)}
 	}
-	return ": " + r
+	return contract.DoctorCheck{Name: "embedding", Status: contract.CheckOK,
+		Detail: fmt.Sprintf("ready; model=%s vectors=%d", embedding.Model, count)}
 }
 
 func indexedToolCounts() (map[string]int, error) {

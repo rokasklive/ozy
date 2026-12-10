@@ -1,0 +1,16 @@
+{"intent": "Translate the Confluence runbook into Lithuanian", "category": "no_match", "acceptable": [], "rationale": "Confluence has no translation tool."}
+{"intent": "Publish a new Confluence page about quiet hours", "category": "no_match", "acceptable": [], "rationale": "The Confluence catalog has no page publishing operation."}
+{"intent": "Delete an old Confluence article about the rollout", "category": "no_match", "acceptable": [], "rationale": "The Confluence catalog has no page deletion operation."}
+{"intent": "Convert the Confluence runbook to a PDF", "category": "no_match", "acceptable": [], "rationale": "The Confluence catalog has no document conversion tool."}
+{"intent": "Is there a recording of the retro in Confluence?", "category": "no_match", "acceptable": [], "rationale": "The Confluence catalog has no recording search tool."}
+{"intent": "Export the Confluence page as a Word document", "category": "no_match", "acceptable": [], "rationale": "The Confluence catalog has no Word export operation."}
+{"intent": "Find the handbook in Notion", "category": "no_match", "acceptable": [], "rationale": "Notion is absent from the catalog."}
+{"intent": "Copy the wiki article to another Confluence space", "category": "no_match", "acceptable": [], "rationale": "The Confluence catalog has no cross-space page copying tool."}
+{"intent": "Rename the local README.md to GettingStarted.md", "category": "no_match", "acceptable": [], "rationale": "The filesystem catalog has no rename operation."}
+{"intent": "Compare ./old.toml with ./new.toml", "category": "no_match", "acceptable": [], "rationale": "The filesystem catalog has no file comparison operation."}
+{"intent": "Transcribe the local meeting audio at ./incident.wav", "category": "no_match", "acceptable": [], "rationale": "The filesystem catalog has no audio transcription tool."}
+{"intent": "What does the local camera recording say?", "category": "no_match", "acceptable": [], "rationale": "The filesystem catalog has no camera recording interpretation tool."}
+{"intent": "Render a thumbnail for the local changelog", "category": "no_match", "acceptable": [], "rationale": "The filesystem catalog has no thumbnail renderer."}
+{"intent": "Convert the local README to HTML", "category": "no_match", "acceptable": [], "rationale": "The filesystem catalog has no HTML conversion tool."}
+{"intent": "Upload ./notes.md to Confluence", "category": "no_match", "acceptable": [], "rationale": "The Confluence catalog has no local-file upload operation."}
+{"intent": "Restore the local changelog from a deleted-file backup", "category": "no_match", "acceptable": [], "rationale": "The filesystem catalog has no backup restore tool."}

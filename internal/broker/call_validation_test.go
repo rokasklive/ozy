@@ -60,8 +60,8 @@ func TestCallTool_MissingRequiredArgFailsValidationBeforeDownstream(t *testing.T
 	if ce.Retryable {
 		t.Error("validation failure must not be retryable for the same arguments")
 	}
-	if !strings.Contains(strings.ToLower(ce.AgentInstruction), "describetool") {
-		t.Errorf("agentInstruction should point at describeTool, got %q", ce.AgentInstruction)
+	if !strings.Contains(strings.ToLower(ce.AgentInstruction), "findtool") {
+		t.Errorf("agentInstruction should point at findTool, got %q", ce.AgentInstruction)
 	}
 	if ids, _ := connector.connectedIDs.Load().([]string); len(ids) != 0 {
 		t.Errorf("validation should reject before any downstream connect, but connected to %v", ids)

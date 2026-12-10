@@ -12,6 +12,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/rokasklive/ozy/internal/catalog"
 	"github.com/rokasklive/ozy/internal/config"
 	"github.com/rokasklive/ozy/internal/contract"
 	"github.com/rokasklive/ozy/internal/eval"
@@ -45,14 +46,21 @@ func (a *app) mcpCmd() *cobra.Command {
 			}
 			ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 			defer stop()
-			// Self-provision the sidecar and conditionally index in the background
-			// so the MCP initialize handshake is never blocked by a cold model
-			// download: findTool serves the lexical baseline until the sidecar is
-			// ready, then upgrades in place (the adapter reads the broker per
-			// request). The sidecar's lifetime is bound to this connection.
-			go d.Start(ctx)
-			defer d.Shutdown()
-			adapter := ozymcp.New(d, Version, mcpBreadcrumb(d.Config()))
+			// Start discovery while the MCP client completes its handshake.
+			adapter := ozymcp.New(d, Version, mcpBreadcrumb(ctx, d.Config(), d.Store()))
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				d.Start(ctx)
+				if ctx.Err() == nil {
+					adapter.UpdateBreadcrumb(mcpBreadcrumb(ctx, d.Config(), d.Store()))
+				}
+			}()
+			defer func() {
+				stop()
+				<-done
+				d.Shutdown()
+			}()
 			// stdout carries the JSON-RPC stream, so diagnostics go to the log file
 			// (and stderr) only. A cancelled context (signal) or client disconnect
 			// (EOF) is a clean shutdown, not a failure.
@@ -69,7 +77,7 @@ func (a *app) mcpCmd() *cobra.Command {
 // mcpBreadcrumb builds the findTool capability breadcrumb from the enabled
 // downstream servers, honoring surface.capabilityBreadcrumb. It returns "" when
 // the breadcrumb is disabled or no servers are configured.
-func mcpBreadcrumb(cfg *config.Loaded) string {
+func mcpBreadcrumb(ctx context.Context, cfg *config.Loaded, store catalog.Store) string {
 	if cfg == nil || cfg.Resolved == nil || !cfg.Resolved.Surface.CapabilityBreadcrumb {
 		return ""
 	}
@@ -79,7 +87,8 @@ func mcpBreadcrumb(cfg *config.Loaded) string {
 			ids = append(ids, id)
 		}
 	}
-	return ozymcp.Breadcrumb(ids)
+	tools, _ := store.Tools(ctx) // The configured names are still useful without the catalog.
+	return ozymcp.Breadcrumb(ids, tools)
 }
 
 func (a *app) indexCmd() *cobra.Command {
@@ -91,9 +100,6 @@ func (a *app) indexCmd() *cobra.Command {
 			if !ok {
 				return nil
 			}
-			// Index provisions the sidecar and embeds when semantic is enabled —
-			// the same path the runtime uses — so the CLI never silently runs
-			// lexical-only. Shut the one-shot sidecar down before exiting.
 			summary := d.Index(context.Background())
 			d.Shutdown()
 			a.emit(summary)
@@ -135,10 +141,6 @@ func (a *app) searchCmd() *cobra.Command {
 			if !ok {
 				return nil
 			}
-			// Provision the sidecar and conditionally index on demand so CLI search
-			// returns hybrid semantic results out of the box — identical to the MCP
-			// surface — then release the sidecar. Degrades to lexical if the sidecar
-			// cannot be provisioned. (list/describe/call stay catalog-only.)
 			ctx := context.Background()
 			d.Start(ctx)
 			defer d.Shutdown()
@@ -233,9 +235,9 @@ func (a *app) evalRunCmd() *cobra.Command {
 				opts.Families = []string{args[0]}
 			}
 			// Supply the real-model semantic builder whenever the leg may run
-			// (flag or env). eval.Run skips cleanly if provisioning fails.
+			// (flag or env). eval.Run skips cleanly if embedding fails.
 			if semantic || os.Getenv("OZY_EVAL_SEMANTIC") == "1" {
-				opts.SemanticBuilder = sidecarSemanticBuilder("")
+				opts.SemanticBuilder = buildEvalEmbeddings
 			}
 			res, err := eval.Run(context.Background(), opts)
 			if err != nil {

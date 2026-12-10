@@ -125,7 +125,7 @@ func callWithModeling(ctx context.Context, bk broker.Broker, tool CatalogTool, l
 				ServerID:  tool.ServerID,
 				Retryable: false,
 				Message:   "the cataloged schema for this tool no longer matches the downstream server",
-				AgentInstruction: "Run `ozy index` to refresh the catalog, then call describeTool for the current schema " +
+				AgentInstruction: "Run `ozy index` to refresh the catalog, then call findTool with toolRef for the current schema " +
 					"before retrying. Do not resend the stale arguments.",
 			}
 		}
@@ -137,7 +137,7 @@ func callWithModeling(ctx context.Context, bk broker.Broker, tool CatalogTool, l
 			ServerID:  tool.ServerID,
 			Retryable: false,
 			Message:   "arguments do not satisfy the tool schema: " + strings.Join(problems, "; "),
-			AgentInstruction: "Correct the arguments named in the message and re-call callTool; call describeTool to confirm " +
+			AgentInstruction: "Correct the arguments named in the message and re-call callTool; call findTool with toolRef to confirm " +
 				"the exact schema first. Do not retry the same arguments unchanged.",
 		}
 	}

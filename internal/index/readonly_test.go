@@ -19,9 +19,9 @@ func TestNormalizeToolReadOnly(t *testing.T) {
 	}
 	for _, tt := range cases {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := normalizeTool("srv", &mcpsdk.Tool{Name: "t", Annotations: tt.ann}, time.Now())
+			got, err := NormalizeTool("srv", &mcpsdk.Tool{Name: "t", Annotations: tt.ann}, time.Now())
 			if err != nil {
-				t.Fatalf("normalizeTool: %v", err)
+				t.Fatalf("NormalizeTool: %v", err)
 			}
 			if got.ReadOnly != tt.want {
 				t.Errorf("ReadOnly = %v, want %v", got.ReadOnly, tt.want)

@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"os"
 	"testing"
 
 	"github.com/rokasklive/ozy/internal/eval"
@@ -12,6 +11,7 @@ import (
 // as not-run when neither --semantic nor OZY_EVAL_SEMANTIC requests it, and the
 // lexical + structural evals still produce a result. No model needed.
 func TestSemanticLegSkipsWhenDisabled(t *testing.T) {
+	t.Setenv("OZY_EVAL_SEMANTIC", "")
 	res, err := eval.Run(context.Background(), eval.Options{Families: []string{eval.FamilyDiscovery}})
 	if err != nil {
 		t.Fatalf("Run error = %v", err)
@@ -24,14 +24,9 @@ func TestSemanticLegSkipsWhenDisabled(t *testing.T) {
 	}
 }
 
-// TestSemanticLegImprovesDiscovery runs the real-model leg and asserts hybrid
-// fusion lifts semantic-category top-1 above the lexical baseline. Gated behind
-// OZY_EVAL_SEMANTIC=1 (mirrors the sidecar's slow-model convention) so the
-// default `go test ./...` never provisions a sidecar or downloads a model.
-func TestSemanticLegImprovesDiscovery(t *testing.T) {
-	if os.Getenv("OZY_EVAL_SEMANTIC") != "1" {
-		t.Skip("set OZY_EVAL_SEMANTIC=1 to run the real-model semantic eval")
-	}
+// TestBundledHybridDiscoveryRelevance exercises the model used by default.
+func TestBundledHybridDiscoveryRelevance(t *testing.T) {
+	t.Setenv("OZY_EVAL_SEMANTIC", "")
 	ctx := context.Background()
 	lex, err := eval.Run(ctx, eval.Options{Families: []string{eval.FamilyDiscovery}})
 	if err != nil {
@@ -40,17 +35,40 @@ func TestSemanticLegImprovesDiscovery(t *testing.T) {
 	sem, err := eval.Run(ctx, eval.Options{
 		Families:        []string{eval.FamilyDiscovery},
 		Semantic:        true,
-		SemanticBuilder: sidecarSemanticBuilder(""),
+		SemanticBuilder: buildEvalEmbeddings,
 	})
 	if err != nil {
 		t.Fatalf("semantic Run error = %v", err)
 	}
 	if !sem.Provenance.SemanticRan {
-		t.Fatal("semantic leg did not run despite being enabled (sidecar/model unavailable?)")
+		t.Fatal("semantic leg did not run despite being enabled (model unavailable?)")
 	}
 	lexTop1 := lex.Discovery.ByCategory[eval.CategorySemantic].Top1
 	semTop1 := sem.Discovery.ByCategory[eval.CategorySemantic].Top1
 	if semTop1 <= lexTop1 {
 		t.Errorf("hybrid leg did not improve semantic top-1: lexical=%.3f hybrid=%.3f", lexTop1, semTop1)
+	}
+	for _, result := range []*eval.RunResult{lex, sem} {
+		if got := result.Discovery.ByCategory[eval.CategoryNoMatch].NoMatchCorrectness; got != 1 {
+			t.Errorf("%s matched an absent capability (correct refusal rate = %.3f)", result.Provenance.Model, got)
+		}
+		if got := result.Discovery.ByCategory[eval.CategoryLexical].Top1; got != 1 {
+			t.Errorf("%s lexical-query top-1 = %.3f, want 1.0", result.Provenance.Model, got)
+		}
+	}
+	if core := sem.Discovery.ByCategory[eval.CoreValidScope]; core.Top1 <= .80 || core.Top3 <= .88 {
+		t.Errorf("hybrid ranking should improve on the previous core baseline: %+v", core)
+	}
+	if natural := sem.Discovery.ByCategory[eval.CategoryNatural]; natural.Top1 < .92 || natural.Top3 < .92 {
+		t.Errorf("hybrid retrieval on natural-language probes regressed: %+v", natural)
+	}
+	if transfer := sem.Discovery.ByCategory[eval.CategoryTransfer]; transfer.Top1 < 1 || transfer.Top3 < 1 {
+		t.Errorf("hybrid retrieval on transfer probes regressed: %+v", transfer)
+	}
+	if docs := sem.Discovery.ByCategory[eval.CategoryDocuments]; docs.Top1 < .94 || docs.Top3 < .94 {
+		t.Errorf("hybrid retrieval on document probes regressed: %+v", docs)
+	}
+	if calendar := sem.Discovery.ByCategory[eval.CategoryCalendar]; calendar.Top1 < .95 || calendar.Top3 < .95 {
+		t.Errorf("hybrid retrieval on calendar probes regressed: %+v", calendar)
 	}
 }

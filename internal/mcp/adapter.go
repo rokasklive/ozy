@@ -1,10 +1,6 @@
 // Package mcp adapts Ozy's broker to the agent-facing MCP surface.
 //
-// It registers exactly the three stable Ozy tools — findTool, describeTool, and
-// callTool (SPEC.md §4.3, §9) — and exposes no downstream tools, preserving the
-// small-surface and capability-brokerage principles. The official MCP Go SDK is
-// kept behind this package so the broker never imports it and a library swap
-// touches only this file.
+// It exposes findTool and callTool and routes both through the shared broker.
 package mcp
 
 import (
@@ -12,78 +8,95 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
+	"sync"
 
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/rokasklive/ozy/internal/broker"
+	"github.com/rokasklive/ozy/internal/catalog"
 	"github.com/rokasklive/ozy/internal/contract"
 )
 
-// MaxBreadcrumbServers bounds the server list appended to the findTool
-// description so the always-loaded agent surface stays small.
-const MaxBreadcrumbServers = 12
+const (
+	maxBreadcrumbServers  = 12
+	maxCapabilityServers  = 6
+	maxCapabilityExamples = 2
+)
 
-// Breadcrumb renders a bounded, sorted summary of the given downstream server
-// ids for the findTool description. It returns "" when there are no servers, so
-// callers can append it unconditionally.
-func Breadcrumb(servers []string) string {
-	if len(servers) == 0 {
+// Only show MCP identifiers, never arbitrary descriptions or configuration.
+var hintIdentifier = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,39}$`)
+
+// Breadcrumb summarizes enabled server names and examples from their indexed
+// tools. Server names are available before discovery; examples are bounded.
+func Breadcrumb(servers []string, tools []catalog.Tool) string {
+	sorted := make([]string, 0, len(servers))
+	for _, id := range servers {
+		if hintIdentifier.MatchString(id) {
+			sorted = append(sorted, id)
+		}
+	}
+	if len(sorted) == 0 {
 		return ""
 	}
-	sorted := append([]string(nil), servers...)
 	sort.Strings(sorted)
-	shown, overflow := sorted, 0
-	if len(sorted) > MaxBreadcrumbServers {
-		shown, overflow = sorted[:MaxBreadcrumbServers], len(sorted)-MaxBreadcrumbServers
-	}
-	out := "Available downstream servers (use findTool to reach their tools): " + strings.Join(shown, ", ")
+	shown := sorted[:min(len(sorted), maxBreadcrumbServers)]
+	overflow := len(servers) - len(shown)
+	out := "Configured downstream servers: " + strings.Join(shown, ", ")
 	if overflow > 0 {
 		out += fmt.Sprintf(" (+%d more)", overflow)
 	}
-	return out + "."
+	out += ". Call findTool before using the browser or shell for their capabilities."
+	if examples := capabilityExamples(shown, tools); len(examples) > 0 {
+		out += " Indexed examples: " + strings.Join(examples, "; ") + "."
+	}
+	return out
 }
 
-// Tool descriptions are written to make Ozy the obvious first reach: they name
-// concrete capabilities and tell the agent when to prefer the broker over
-// guessing or its built-in tools, so a small surface still wins the tool
-// selection. internal/eval/economy.go references these constants so its
-// token-economy estimate mirrors the real advertised surface.
+func capabilityExamples(servers []string, tools []catalog.Tool) []string {
+	byServer := make(map[string][]string, len(servers))
+	for _, id := range servers {
+		byServer[id] = nil
+	}
+	for _, tool := range tools {
+		if names, enabled := byServer[tool.ServerID]; enabled && hintIdentifier.MatchString(tool.DownstreamToolName) {
+			byServer[tool.ServerID] = append(names, tool.DownstreamToolName)
+		}
+	}
+	var examples []string
+	for _, id := range servers {
+		names := byServer[id]
+		if len(names) == 0 {
+			continue
+		}
+		sort.Strings(names)
+		examples = append(examples, id+" ("+strings.Join(names[:min(len(names), maxCapabilityExamples)], ", ")+")")
+		if len(examples) == maxCapabilityServers {
+			break
+		}
+	}
+	return examples
+}
+
 const (
-	OzyFindDescription = "Discover the right hidden tool for the current task. Ozy performs semantic " +
-		"capability search over downstream MCP tools that are not loaded into your context up front, " +
-		"then returns a small decision payload: the best matching toolRef, why it matches, and the " +
-		"next call shape to use.\n\n" +
-		"Use this first when you need code search, documentation lookup, git/history inspection, " +
-		"database/query access, file intelligence, external service calls, or any capability beyond " +
-		"your built-in tools. This avoids guessing tool names, loading large schemas, or spending " +
-		"context on irrelevant tools. Prefer this before broad shell exploration when the needed " +
-		"information may be available through the environment's tool catalog."
+	// OzyFindDescription describes capability search and exact schema lookup.
+	OzyFindDescription = "Find a downstream tool with hybrid semantic and keyword search. " +
+		"Search for one capability with a short action, object, and required provider, for example 'search Jira issues with JQL'. " +
+		"Put message text, record values, and other call arguments in callTool. Add server:ID to scope to an exact configured server. " +
+		"Pass a known toolRef to get its exact input schema."
 
-	OzyDescribeDescription = "Get a downstream tool's exact input schema, its current callable status, " +
-		"and a recommended callTool shape. Run it on a toolRef from findTool when the schema was not " +
-		"already inlined in the findTool response, so you never have to guess at arguments."
+	// OzyCallDescription describes validated downstream invocation.
+	OzyCallDescription = "Invoke a downstream tool by toolRef with arguments that match its input schema."
 
-	OzyCallDescription = "Actually run a downstream tool through Ozy — execute the query, read the " +
-		"file, search the history, hit the API. This is how a capability you found with findTool gets " +
-		"performed: pass the toolRef and its arguments, and Ozy validates and routes the call to the " +
-		"live downstream server."
-
-	// OzyServerInstructions is set as the MCP server `instructions` at
-	// initialize — the one always-loaded, client-injected channel — so agents
-	// know when to reach for the broker before they ever list its tools.
-	OzyServerInstructions = "Ozy brokers many downstream tools behind three stable tools. When a task needs a " +
-		"capability beyond your built-in tools — web or docs search, code/history inspection, databases, " +
-		"external services — call findTool first with a capability query instead of guessing tool names or " +
-		"exploring by shell. findTool returns a decision with the exact next call to make; callTool executes " +
-		"the chosen tool. Results state truncation, staleness, and recovery steps in-band; trust those notices."
+	// OzyServerInstructions guides clients before they list tools.
+	OzyServerInstructions = "For downstream capabilities such as code search, documentation, databases, or external services, " +
+		"call findTool first. Use its toolRef and schema with callTool. " +
+		"Pass toolRef to findTool when you need an exact schema."
 )
 
-// BrokerProvider yields the current shared broker. The adapter reads it per
-// request rather than capturing it once, so a background sidecar provisioning
-// pass that swaps the runtime's broker (lexical -> hybrid) is seen immediately
-// without reconstructing the adapter. *daemon.Daemon satisfies this.
+// BrokerProvider yields the current shared broker. The adapter reads it per request. *daemon.Daemon satisfies this.
 type BrokerProvider interface {
 	Broker() broker.Broker
 }
@@ -100,32 +113,54 @@ func StaticProvider(b broker.Broker) BrokerProvider { return staticProvider{b} }
 // Adapter serves the Ozy MCP tools by delegating to a shared broker read from
 // the provider on each call.
 type Adapter struct {
-	provider        BrokerProvider
-	version         string
-	findDescription string
-	instructions    string
+	provider   BrokerProvider
+	server     *mcpsdk.Server
+	hintMu     sync.Mutex
+	breadcrumb string
 }
 
-// New returns an MCP adapter backed by the given broker provider. A non-empty
-// breadcrumb (see Breadcrumb) is appended to the findTool description and to
-// the server instructions, so the agent sees the available downstream servers
-// both in its always-loaded context and before its first call.
+// New registers both Ozy tools and includes the initial breadcrumb in the
+// initialize instructions and findTool description.
 func New(p BrokerProvider, version, breadcrumb string) *Adapter {
-	desc := OzyFindDescription
-	instructions := OzyServerInstructions
-	if breadcrumb != "" {
-		desc += "\n\n" + breadcrumb
-		instructions += "\n\n" + breadcrumb
+	s := mcpsdk.NewServer(&mcpsdk.Implementation{
+		Name: "ozy", Title: "Ozy capability broker", Version: version,
+	}, &mcpsdk.ServerOptions{Instructions: withBreadcrumb(OzyServerInstructions, breadcrumb)})
+	a := &Adapter{provider: p, server: s, breadcrumb: breadcrumb}
+	a.registerFindTool(breadcrumb)
+	mcpsdk.AddTool(s, &mcpsdk.Tool{
+		Name: "callTool", Title: "Invoke a tool through Ozy", Description: OzyCallDescription,
+	}, a.handleCall)
+	return a
+}
+
+func withBreadcrumb(base, breadcrumb string) string {
+	if breadcrumb == "" {
+		return base
 	}
-	return &Adapter{provider: p, version: version, findDescription: desc, instructions: instructions}
+	return base + "\n\n" + breadcrumb
+}
+
+// UpdateBreadcrumb refreshes findTool's description and emits MCP's tool-list
+// change notification when discovery changes the hints.
+func (a *Adapter) UpdateBreadcrumb(breadcrumb string) {
+	a.hintMu.Lock()
+	defer a.hintMu.Unlock()
+	if breadcrumb != a.breadcrumb {
+		a.breadcrumb = breadcrumb
+		a.registerFindTool(breadcrumb)
+	}
+}
+
+func (a *Adapter) registerFindTool(breadcrumb string) {
+	mcpsdk.AddTool(a.server, &mcpsdk.Tool{
+		Name: "findTool", Title: "Find a tool for a capability",
+		Description: withBreadcrumb(OzyFindDescription, breadcrumb),
+	}, a.handleFind)
 }
 
 type findInput struct {
-	Query string `json:"query" jsonschema:"capability query describing the tool you need"`
-}
-
-type describeInput struct {
-	ToolRef string `json:"toolRef" jsonschema:"stable Ozy tool reference, e.g. atlassian.confluence_search"`
+	Query   string `json:"query,omitempty" jsonschema:"Short capability query with an action, object, and provider when required"`
+	ToolRef string `json:"toolRef,omitempty" jsonschema:"known Ozy tool reference whose exact input schema you want"`
 }
 
 type callInput struct {
@@ -133,35 +168,8 @@ type callInput struct {
 	Arguments map[string]any `json:"arguments,omitempty" jsonschema:"arguments to pass to the downstream tool"`
 }
 
-// Server builds an MCP server with the three Ozy tools registered. Only these
-// tools are advertised; downstream tools are never exposed directly.
-func (a *Adapter) Server() *mcpsdk.Server {
-	s := mcpsdk.NewServer(&mcpsdk.Implementation{
-		Name:    "ozy",
-		Title:   "Ozy capability broker",
-		Version: a.version,
-	}, &mcpsdk.ServerOptions{Instructions: a.instructions})
-
-	mcpsdk.AddTool(s, &mcpsdk.Tool{
-		Name:        "findTool",
-		Title:       "Find a tool for a capability",
-		Description: a.findDescription,
-	}, a.handleFind)
-
-	mcpsdk.AddTool(s, &mcpsdk.Tool{
-		Name:        "describeTool",
-		Title:       "Describe a known tool",
-		Description: OzyDescribeDescription,
-	}, a.handleDescribe)
-
-	mcpsdk.AddTool(s, &mcpsdk.Tool{
-		Name:        "callTool",
-		Title:       "Invoke a tool through Ozy",
-		Description: OzyCallDescription,
-	}, a.handleCall)
-
-	return s
-}
+// Server returns the MCP server with the two Ozy tools registered.
+func (a *Adapter) Server() *mcpsdk.Server { return a.server }
 
 // Serve runs the adapter over stdio until the client disconnects or ctx is done.
 func (a *Adapter) Serve(ctx context.Context) error {
@@ -169,6 +177,27 @@ func (a *Adapter) Serve(ctx context.Context) error {
 }
 
 func (a *Adapter) handleFind(ctx context.Context, _ *mcpsdk.CallToolRequest, in findInput) (*mcpsdk.CallToolResult, any, error) {
+	in.Query, in.ToolRef = strings.TrimSpace(in.Query), strings.TrimSpace(in.ToolRef)
+	if (in.Query == "") == (in.ToolRef == "") {
+		err := &contract.Error{
+			Type:             contract.ErrTypeArgumentValidationFailed,
+			Message:          "Provide exactly one of query or toolRef.",
+			AgentInstruction: "Pass query to discover a tool, or toolRef to read its exact schema.",
+		}
+		return jsonResult(contract.NewErrorEnvelope(err), true), nil, nil
+	}
+	if gate, ok := a.provider.(interface{ WaitForCatalog(context.Context) error }); ok {
+		if err := gate.WaitForCatalog(ctx); err != nil {
+			return jsonResult(contract.NewErrorEnvelope(findError(err)), true), nil, nil
+		}
+	}
+	if in.ToolRef != "" {
+		res, err := a.provider.Broker().DescribeTool(ctx, in.ToolRef)
+		if err != nil {
+			return jsonResult(contract.NewErrorEnvelope(asContractError(err)), true), nil, nil
+		}
+		return jsonResult(res, false), nil, nil
+	}
 	res, err := a.provider.Broker().FindTool(ctx, in.Query)
 	if err != nil {
 		// Never a null-with-success: a broker failure (for example an unreadable
@@ -192,14 +221,6 @@ func findError(err error) *contract.Error {
 		Message:          "findTool failed: " + err.Error(),
 		AgentInstruction: "Run `ozy doctor` to check catalog storage, then retry findTool.",
 	}
-}
-
-func (a *Adapter) handleDescribe(ctx context.Context, _ *mcpsdk.CallToolRequest, in describeInput) (*mcpsdk.CallToolResult, any, error) {
-	res, err := a.provider.Broker().DescribeTool(ctx, in.ToolRef)
-	if err != nil {
-		return jsonResult(contract.NewErrorEnvelope(asContractError(err)), true), nil, nil
-	}
-	return jsonResult(res, false), nil, nil
 }
 
 func (a *Adapter) handleCall(ctx context.Context, _ *mcpsdk.CallToolRequest, in callInput) (*mcpsdk.CallToolResult, any, error) {

@@ -3,13 +3,13 @@ package eval
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/rokasklive/ozy/internal/search"
 )
 
-// HygieneFinding flags a gold-set quality problem — currently a "semantic" intent
-// the lexical baseline already wins outright, which means the label is not
-// actually testing semantic matching (it's a lexical freebie).
+// HygieneFinding flags a semantic intent whose expected tool qualifies first
+// in the lexical-only search.
 type HygieneFinding struct {
 	Intent   string `json:"intent"`
 	Category string `json:"category"`
@@ -37,13 +37,12 @@ func Hygiene(corpus *Corpus) ([]HygieneFinding, error) {
 		if err != nil {
 			return nil, err
 		}
-		order := rankedRefs(ranking)
-		if firstAcceptableRank(order, c.Acceptable) == 1 {
+		selected := search.Decide(ranking).Selected
+		if selected != nil && slices.Contains(c.Acceptable, selected.Tool.ToolRef) {
 			findings = append(findings, HygieneFinding{
 				Intent:   c.Intent,
 				Category: c.Category,
-				Issue: fmt.Sprintf("lexical baseline already ranks an acceptable tool first (%s); "+
-					"this 'semantic' case is a lexical freebie and should be reworded or recategorized", order[0]),
+				Issue:    fmt.Sprintf("lexical-only search already qualifies an acceptable tool at rank one (%s)", selected.Tool.ToolRef),
 			})
 		}
 	}

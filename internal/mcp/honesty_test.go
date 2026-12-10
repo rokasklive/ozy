@@ -52,7 +52,7 @@ func (f failingBroker) List(context.Context) (*contract.ListResult, error) {
 var _ broker.Broker = failingBroker{}
 
 func TestAdapter_InitializeCarriesInstructionsAndBreadcrumb(t *testing.T) {
-	breadcrumb := Breadcrumb([]string{"github", "searxng"})
+	breadcrumb := Breadcrumb([]string{"github", "searxng"}, nil)
 	adapter := New(StaticProvider(failingBroker{}), "test", breadcrumb)
 	cs := connectAdapter(t, adapter)
 
@@ -78,7 +78,7 @@ func TestAdapter_InstructionsOmitBreadcrumbWhenDisabled(t *testing.T) {
 	if init == nil || init.Instructions == "" {
 		t.Fatal("when-to-use instructions must be present even without a breadcrumb")
 	}
-	if strings.Contains(init.Instructions, "Available downstream servers") {
+	if strings.Contains(init.Instructions, "Configured downstream servers") {
 		t.Fatalf("disabled breadcrumb leaked into instructions: %q", init.Instructions)
 	}
 }

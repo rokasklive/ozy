@@ -1,0 +1,22 @@
+{"intent": "Give me every map tile stored in Postgres as a rendered image", "category": "no_match", "acceptable": [], "rationale": "The PostgreSQL tool can return rows and has no renderer for map tiles."}
+{"intent": "Use PostgreSQL to send the support team a reminder", "category": "no_match", "acceptable": [], "rationale": "The PostgreSQL tool only runs read-only SQL."}
+{"intent": "Fetch all invoices from the billing portal in Stripe", "category": "no_match", "acceptable": [], "rationale": "Stripe is absent from the catalog."}
+{"intent": "Notify the on-call team by SMS that the service is back", "category": "no_match", "acceptable": [], "rationale": "The catalog has no SMS transport."}
+{"intent": "Notify the support team in Microsoft Teams", "category": "no_match", "acceptable": [], "rationale": "Microsoft Teams is absent from the catalog."}
+{"intent": "Ping the rollout team over WhatsApp that we are live", "category": "no_match", "acceptable": [], "rationale": "WhatsApp is absent from the catalog."}
+{"intent": "Find the PRs scheduled to merge automatically in GitLab", "category": "no_match", "acceptable": [], "rationale": "GitLab is absent from the catalog."}
+{"intent": "Approve the PR for the retry bug in GitHub", "category": "no_match", "acceptable": [], "rationale": "The GitHub tools have no pull request approval operation."}
+{"intent": "Delete the PR tracking the invoice regression on GitHub", "category": "no_match", "acceptable": [], "rationale": "The GitHub tools have no pull request deletion operation."}
+{"intent": "Look up the weather forecast using Jira", "category": "no_match", "acceptable": [], "rationale": "Jira issue search has no weather data."}
+{"intent": "Look up the payment history for the customer's card in Jira", "category": "no_match", "acceptable": [], "rationale": "Jira issue search has no payment-history access."}
+{"intent": "Translate the priority field description into Polish in Jira", "category": "no_match", "acceptable": [], "rationale": "The Jira catalog has no translation tool."}
+{"intent": "Find out how to reassign this Jira issue to Marina", "category": "no_match", "acceptable": [], "rationale": "The Jira catalog has no issue assignment operation."}
+{"intent": "Search for order confirmations from yesterday in Outlook", "category": "no_match", "acceptable": [], "rationale": "Outlook is absent from the catalog."}
+{"intent": "Find every customer whose card is expiring in Salesforce", "category": "no_match", "acceptable": [], "rationale": "Salesforce is absent from the catalog."}
+{"intent": "Export the email as PDF in Gmail", "category": "no_match", "acceptable": [], "rationale": "The Gmail catalog has no PDF export operation."}
+{"intent": "Schedule an email for delivery tomorrow in Gmail", "category": "no_match", "acceptable": [], "rationale": "The Gmail catalog has no scheduled delivery operation."}
+{"intent": "Find the legal declaration for our patent application", "category": "no_match", "acceptable": [], "rationale": "The catalog has no index of legal filings."}
+{"intent": "Compare the PDFs in /tmp/artifacts", "category": "no_match", "acceptable": [], "rationale": "The filesystem catalog has no PDF comparison tool."}
+{"intent": "Cancel the vendor call on the calendar", "category": "no_match", "acceptable": [], "rationale": "The calendar catalog has no event cancellation operation."}
+{"intent": "Write a calendar notification to SMS", "category": "no_match", "acceptable": [], "rationale": "The catalog has no SMS transport."}
+{"intent": "Look up today's exchange rate using Gmail", "category": "no_match", "acceptable": [], "rationale": "Gmail has no exchange-rate data."}

@@ -44,12 +44,11 @@ func tempPaths(t *testing.T) paths.Paths {
 		CacheDir:   filepath.Join(dir, "cache"),
 		StateDir:   filepath.Join(dir, "state"),
 		LogDir:     filepath.Join(dir, "state", "logs"),
-		VenvDir:    filepath.Join(dir, "state", "venv"),
 		BinaryPath: filepath.Join(dir, "bin", "ozy"),
 	}
 }
 
-func TestBuildPlanSemanticAvailable(t *testing.T) {
+func TestBuildPlanFreshInstall(t *testing.T) {
 	plat := Platform{OS: "linux", Arch: "amd64"}
 	plan := BuildPlan(plat, tempPaths(t), fakeDeps(true))
 
@@ -59,27 +58,8 @@ func TestBuildPlanSemanticAvailable(t *testing.T) {
 	if plan.PathChange == "" {
 		t.Error("temp bin dir is not on PATH, so a PATH change should be planned")
 	}
-	if !plan.SemanticPlanned() {
-		t.Error("semantic should be planned when Python is present")
-	}
-	if len(plan.Downloads) == 0 || plan.EstDiskBytes == 0 {
-		t.Error("semantic plan should list downloads and a disk estimate")
-	}
 	if len(plan.Steps) != len(stepNames()) {
 		t.Errorf("plan steps = %d, want %d", len(plan.Steps), len(stepNames()))
-	}
-}
-
-func TestBuildPlanLexicalOnlyWarns(t *testing.T) {
-	plan := BuildPlan(Platform{OS: "linux"}, tempPaths(t), fakeDeps(false))
-	if plan.SemanticPlanned() {
-		t.Error("semantic must not be planned without Python")
-	}
-	if len(plan.Downloads) != 0 {
-		t.Error("lexical-only plan should schedule no downloads")
-	}
-	if len(plan.Warnings) == 0 {
-		t.Error("lexical-only plan should warn about the degraded mode")
 	}
 }
 

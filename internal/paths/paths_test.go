@@ -35,12 +35,11 @@ func TestResolveLinuxDefaults(t *testing.T) {
 		"CacheDir":   "/home/u/.cache/ozy",
 		"StateDir":   "/home/u/.local/state/ozy",
 		"UserBinDir": "/home/u/.local/bin",
-		"VenvDir":    "/home/u/.local/state/ozy/sidecar/venv",
 		"BinaryPath": "/home/u/.local/bin/ozy",
 	}
 	got := map[string]string{
 		"ConfigDir": p.ConfigDir, "DataDir": p.DataDir, "CacheDir": p.CacheDir,
-		"StateDir": p.StateDir, "UserBinDir": p.UserBinDir, "VenvDir": p.VenvDir,
+		"StateDir": p.StateDir, "UserBinDir": p.UserBinDir,
 		"BinaryPath": p.BinaryPath,
 	}
 	for k, v := range want {

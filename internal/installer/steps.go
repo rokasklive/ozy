@@ -2,18 +2,15 @@ package installer
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/rokasklive/ozy/internal/catalog"
 	"github.com/rokasklive/ozy/internal/config"
 	"github.com/rokasklive/ozy/internal/paths"
-	"github.com/rokasklive/ozy/internal/sidecar"
 )
 
 // step is one unit of installation work. Its metadata drives both the plan
@@ -48,9 +45,8 @@ type execContext struct {
 	store   *StateStore
 	retry   string // safe-retry command shown on failure
 
-	semanticOK bool   // set by SetupPythonEnvironment for the summary
-	doctorOK   bool   // set by RunDoctor
-	doctorOut  string // captured doctor output
+	doctorOK  bool   // set by RunDoctor
+	doctorOut string // captured doctor output
 }
 
 // allow resolves consent for a risky action, prompting when interactive and
@@ -100,7 +96,7 @@ func installSteps() []step {
 			verify: "Shown as <os>/<arch> in the plan.", next: "ResolveInstallDirs",
 			run: stepDetectPlatform},
 		{name: "ResolveInstallDirs", title: "Resolve install directories",
-			what:   "Compute config, data, cache, state, venv, and bin paths.",
+			what:   "Compute config, data, cache, state, and bin paths.",
 			why:    "Every later step writes only inside these resolved locations.",
 			verify: "Listed under Locations in the plan.", next: "CheckExistingInstall",
 			run: stepResolveInstallDirs},
@@ -110,7 +106,7 @@ func installSteps() []step {
 			verify: "Mode line in the plan (fresh/update).", next: "CheckDependencies",
 			run: stepCheckExistingInstall},
 		{name: "CheckDependencies", title: "Check dependencies",
-			what:   "Detect Go, Git, Python, SQLite, and the semantic backend.",
+			what:   "Detect Go and Git for the source build.",
 			why:    "Missing optional deps degrade gracefully; a missing required dep stops the build before any mutation.",
 			verify: "Dependency table in the plan.", next: "CreateInstallRoot",
 			run: stepCheckDependencies},
@@ -127,18 +123,8 @@ func installSteps() []step {
 		{name: "CreateOrUpdateConfig", title: "Create or preserve config",
 			what:   "Write a default ozy.jsonc, or validate and keep an existing one.",
 			why:    "Ozy reads downstream MCP servers and search settings from here.",
-			verify: "`ozy doctor` reports config valid.", next: "SetupPythonEnvironment",
+			verify: "`ozy doctor` reports config valid.", next: "BuildOrLoadToolCatalog",
 			run: stepCreateOrUpdateConfig, valid: validConfig},
-		{name: "SetupPythonEnvironment", title: "Set up the Python environment",
-			what:   "Provision a managed venv (uv → python3) for embeddings.",
-			why:    "Enables semantic/hybrid search; absent Python degrades to lexical-only.",
-			verify: "`ozy doctor` reports semantic available.", next: "DownloadEmbeddingAssets",
-			risk: Risky, run: stepSetupPythonEnvironment},
-		{name: "DownloadEmbeddingAssets", title: "Download embedding assets",
-			what:   "Ensure the pinned embedding packages and model are present.",
-			why:    "The semantic backend needs them to build vectors.",
-			verify: "`ozy doctor` reports semantic available.", next: "BuildOrLoadToolCatalog",
-			risk: Risky, run: stepDownloadEmbeddingAssets},
 		{name: "BuildOrLoadToolCatalog", title: "Initialise the tool catalog",
 			what:   "Open (or create on first run) the tool catalog store.",
 			why:    "Holds the indexed downstream MCP tools.",
@@ -204,8 +190,7 @@ func stepCheckDependencies(c *execContext) error {
 
 // --- mutating steps ---
 
-// installDirs are the directories the installer creates and owns. The venv is
-// created by the sidecar provisioner, so it is not pre-created here.
+// installDirs are the directories the installer creates and owns.
 func installDirs(p paths.Paths) []string {
 	return []string{p.UserBinDir, p.ConfigDir, p.DataDir, p.CacheDir, p.StateDir, p.LogDir}
 }
@@ -315,119 +300,6 @@ func validConfig(c *execContext) bool {
 	return cerr == nil
 }
 
-func stepSetupPythonEnvironment(c *execContext) error {
-	if !c.plan.SemanticPlanned() {
-		c.log.Sayf("No Python toolchain detected — continuing in lexical-only mode.")
-		return nil
-	}
-	if !c.allow(Risky, "Provision a managed Python venv and install pinned embedding packages") {
-		c.log.Sayf("Skipped Python setup — semantic search disabled for now.")
-		return nil
-	}
-	res, err := sidecar.Provision(c.ctx, sidecar.ProvisionOptions{
-		VenvDir: c.paths.VenvDir,
-		Backend: config.DefaultVectorBackend,
-		Model:   config.DefaultEmbeddingModel,
-		Logger:  c.log,
-	})
-	if errors.Is(err, sidecar.ErrNoToolchain) {
-		c.log.Sayf("Python toolchain unavailable — continuing in lexical-only mode.")
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("provision venv: %w", err)
-	}
-	c.semanticOK = true
-	c.log.Logf("venv ready at %s (python=%s)", res.VenvDir, res.PythonPath)
-	return nil
-}
-
-// embeddingWarmUp downloads and verifies the embedding model. It is a package
-// var so tests can drive success/failure without a real model download.
-var embeddingWarmUp = realEmbeddingWarmUp
-
-func stepDownloadEmbeddingAssets(c *execContext) error {
-	if !c.semanticOK {
-		// No Python / venv from the previous step: stay lexical-only. We never
-		// claim the model is present without a verified load.
-		c.log.Sayf("Lexical-only mode — no embedding assets to download.")
-		return nil
-	}
-	if serr := embeddingWarmUp(c); serr != nil {
-		// Semantic is optional: a warm-up failure degrades to lexical-only with
-		// an actionable notice rather than aborting an otherwise-complete
-		// install. The StepError content (cause, retry-safety, next command,
-		// log path) is surfaced; we return nil so later steps still run.
-		c.semanticOK = false
-		c.log.Sayf("⚠ embedding model could not be verified — continuing in lexical-only mode.")
-		c.log.Sayf("%s", serr.Error())
-		c.log.Logf("embedding warm-up failed: %v", serr.Cause)
-		return nil
-	}
-	c.log.Sayf("Embedding model downloaded and verified — semantic search ready.")
-	return nil
-}
-
-// realEmbeddingWarmUp starts the (already-provisioned, marker-cached) sidecar
-// and runs the readiness probe under a generous timeout: a fast liveness check
-// then a warm-up that loads the model and runs a probe query. It returns an
-// actionable *StepError on failure and nil on a verified success.
-func realEmbeddingWarmUp(c *execContext) *StepError {
-	res, err := sidecar.Provision(c.ctx, sidecar.ProvisionOptions{
-		VenvDir: c.paths.VenvDir,
-		Backend: config.DefaultVectorBackend,
-		Model:   config.DefaultEmbeddingModel,
-		Logger:  c.log,
-	})
-	if err != nil {
-		return c.embeddingStepError(fmt.Errorf("provision venv: %w", err))
-	}
-	client, err := sidecar.NewClient(sidecar.Options{
-		DataDir: res.VenvDir,
-		Backend: config.DefaultVectorBackend,
-		Model:   config.DefaultEmbeddingModel,
-		Logger:  c.log,
-		ProcessOptions: sidecar.ProcessOptions{
-			PythonPath: res.PythonPath,
-			SourceDir:  res.SourceDir,
-			DataDir:    res.VenvDir,
-			Backend:    config.DefaultVectorBackend,
-			Model:      config.DefaultEmbeddingModel,
-		},
-	})
-	if err != nil {
-		return c.embeddingStepError(fmt.Errorf("start sidecar: %w", err))
-	}
-	defer func() { _ = client.Close() }()
-
-	lctx, lcancel := context.WithTimeout(c.ctx, 15*time.Second)
-	hr := client.Health(lctx)
-	lcancel()
-	if !hr.OK {
-		return c.embeddingStepError(fmt.Errorf("sidecar liveness check failed: %w", hr.Err))
-	}
-	// Warm-up gets its own generous deadline so a cold model download is not
-	// aborted by the short liveness budget above.
-	wctx, wcancel := context.WithTimeout(c.ctx, sidecar.DefaultProvisionTimeout)
-	rr := client.Ready(wctx)
-	wcancel()
-	if !rr.OK {
-		return c.embeddingStepError(fmt.Errorf("model warm-up failed: %w", rr.Err))
-	}
-	return nil
-}
-
-func (c *execContext) embeddingStepError(cause error) *StepError {
-	return &StepError{
-		Step:      "DownloadEmbeddingAssets",
-		Cause:     cause,
-		Impact:    "Semantic search needs the embedding model; without it Ozy serves lexical-only.",
-		SafeRetry: true,
-		Next:      "ozy doctor   # diagnose, then re-run the installer or `ozy index`",
-		LogPath:   c.log.Path(),
-	}
-}
-
 func stepBuildOrLoadToolCatalog(c *execContext) error {
 	path := filepath.Join(c.paths.StateDir, "catalog.json")
 	if _, err := catalog.NewFile(path); err != nil {
@@ -454,10 +326,6 @@ func stepRunDoctor(c *execContext) error {
 
 func stepPrintNextSteps(c *execContext) error {
 	p := c.paths
-	mode := "lexical-only"
-	if c.semanticOK {
-		mode = "semantic + lexical (hybrid)"
-	}
 	w := c.term
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Ozy is installed.")
@@ -470,7 +338,7 @@ func stepPrintNextSteps(c *execContext) error {
 	fmt.Fprintf(w, "  PATH       %s\n", boolLabel(p.Reachable(), "on PATH", "not on PATH (see above)"))
 	fmt.Fprintf(w, "  config     %s\n", boolLabel(validConfig(c), "valid", "needs attention"))
 	fmt.Fprintf(w, "  doctor     %s\n", boolLabel(c.doctorOK, "passed", "reported issues"))
-	fmt.Fprintf(w, "  search     %s\n", mode)
+	fmt.Fprintln(w, "  search     bundled local hybrid search")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Next:")
 	fmt.Fprintln(w, "  ozy doctor      # re-check anytime")

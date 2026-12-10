@@ -2,28 +2,28 @@
 
 ## Purpose
 
-Define Ozy's optional result cache implemented as a transparent decorator over the shared `Broker` interface. Both CLI and MCP adapter benefit without either path importing cache logic. The cache serves results for `findTool`, `describeTool`, and read-only `callTool` requests within a configurable TTL, with content-hash-based invalidation, and enforces a default-deny policy for write tools.
+Define Ozy's optional result cache implemented as a transparent decorator over the shared `Broker` interface. Both CLI and MCP adapter benefit without either path importing cache logic. The cache serves results for `findTool`, `findTool` with a `toolRef`, and read-only `callTool` requests within a configurable TTL, with content-hash-based invalidation, and enforces a default-deny policy for write tools.
 
 ## Requirements
 
 ### Requirement: Broker result caching on the shared seam
 
-Ozy SHALL provide an optional result cache implemented as a transparent decorator over the shared `Broker` interface, so that both the CLI and the MCP adapter benefit from caching without either path importing cache logic. When enabled, the cache SHALL serve a previously computed result for `findTool`, `describeTool`, and read-only `callTool` requests whose inputs and content token match a live, non-expired entry, and SHALL otherwise delegate to the underlying broker and store the successful result. A cached result SHALL be equivalent to the result the underlying broker would have produced for the same request at index time.
+Ozy SHALL provide an optional result cache implemented as a transparent decorator over the shared `Broker` interface, so that both the CLI and the MCP adapter benefit from caching without either path importing cache logic. When enabled, the cache SHALL serve a previously computed result for `findTool`, `findTool` with a `toolRef`, and read-only `callTool` requests whose inputs and content token match a live, non-expired entry, and SHALL otherwise delegate to the underlying broker and store the successful result. A cached result SHALL be equivalent to the result the underlying broker would have produced for the same request at index time.
 
 #### Scenario: Repeated findTool query is served from cache
 
 - **WHEN** caching is enabled and `findTool` is called twice with the same query within the TTL and without an intervening re-index
-- **THEN** the second call returns the cached result without re-running search or contacting the embedding sidecar
+- **THEN** the second call returns the cached result without re-running search or contacting the local embedding model
 - **AND** the returned result is equal to the first call's result
 
 #### Scenario: describeTool result is served from cache
 
-- **WHEN** caching is enabled and `describeTool` is called twice for the same `toolRef` whose catalog entry is unchanged
+- **WHEN** caching is enabled and `findTool` with a `toolRef` is called twice for the same `toolRef` whose catalog entry is unchanged
 - **THEN** the second call returns the cached describe result without re-reading the underlying catalog entry
 
 #### Scenario: Cache decorator preserves the broker contract
 
-- **WHEN** an agent calls `findTool`, `describeTool`, or `callTool` through the cache decorator
+- **WHEN** an agent calls `findTool`, `findTool` with a `toolRef`, or `callTool` through the cache decorator
 - **THEN** the response shape is identical to calling the underlying broker directly, and the decorator exposes the same `Broker` interface
 
 ### Requirement: Read-only write-tool exclusion is default-deny
@@ -56,7 +56,7 @@ Each cached entry SHALL carry an expiry derived from the configured TTL. A reque
 
 ### Requirement: Content-hash invalidation
 
-The cache key SHALL be a content hash of the request — the operation plus its inputs (`findTool` query; `describeTool` toolRef; `callTool` toolRef and canonically serialized arguments) — folded with a content/generation token: the catalog last-indexed generation for `findTool`, and the target tool's `schemaHash` for `describeTool` and `callTool`. A re-index that advances the generation, or a tool whose schema content hash changes, SHALL therefore miss prior entries rather than serve stale results.
+The cache key SHALL be a content hash of the request — the operation plus its inputs (`findTool` query; `findTool` with a `toolRef` toolRef; `callTool` toolRef and canonically serialized arguments) — folded with a content/generation token: the catalog last-indexed generation for `findTool`, and the target tool's `schemaHash` for `findTool` with a `toolRef` and `callTool`. A re-index that advances the generation, or a tool whose schema content hash changes, SHALL therefore miss prior entries rather than serve stale results.
 
 #### Scenario: Re-index invalidates findTool entries
 
@@ -66,7 +66,7 @@ The cache key SHALL be a content hash of the request — the operation plus its 
 #### Scenario: Changed tool schema invalidates its entries
 
 - **WHEN** a tool's `schemaHash` changes after re-indexing
-- **THEN** previously cached `describeTool` and `callTool` entries for that tool are no longer matched
+- **THEN** previously cached `findTool` with a `toolRef` and `callTool` entries for that tool are no longer matched
 
 #### Scenario: Different arguments are distinct entries
 
@@ -75,7 +75,7 @@ The cache key SHALL be a content hash of the request — the operation plus its 
 
 ### Requirement: Failures are never cached
 
-The cache SHALL store only successful results. A `describeTool` or `callTool` error, a structured failure envelope, or any non-success outcome SHALL pass through without being stored, so a transient downstream failure cannot be replayed from cache.
+The cache SHALL store only successful results. A `findTool` with a `toolRef` or `callTool` error, a structured failure envelope, or any non-success outcome SHALL pass through without being stored, so a transient downstream failure cannot be replayed from cache.
 
 #### Scenario: Downstream failure is not cached
 
@@ -89,7 +89,7 @@ Ozy SHALL expose a top-level `cache` configuration section in `ozy.jsonc` that t
 #### Scenario: Cache disabled is a pure pass-through
 
 - **WHEN** the `cache` section sets `enabled: false`
-- **THEN** every `findTool`, `describeTool`, and `callTool` request delegates directly to the underlying broker and nothing is cached
+- **THEN** every `findTool`, `findTool` with a `toolRef`, and `callTool` request delegates directly to the underlying broker and nothing is cached
 
 #### Scenario: Cache defaults to enabled
 

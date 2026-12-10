@@ -28,7 +28,7 @@ type Connector interface {
 
 // live is the broker that ranks cataloged tools for findTool via the search
 // engine and performs live brokered invocation for CallTool, while delegating
-// describeTool and List to the skeleton backed by the catalog store.
+// schema lookup and List to the skeleton backed by the catalog store.
 type live struct {
 	skeleton  *skeleton
 	cfg       *config.Config
@@ -38,7 +38,7 @@ type live struct {
 
 // NewLive returns a Broker that ranks cataloged tools via the search engine when
 // findTool is called and performs live brokered invocation when CallTool is
-// called. describeTool and List remain catalog-backed.
+// called. Schema lookup and List remain catalog-backed.
 func NewLive(store catalog.Store, cfg *config.Config, connector Connector, engine *search.Engine) Broker {
 	return &live{
 		skeleton:  &skeleton{store: store},
@@ -71,10 +71,9 @@ func (l *live) FindTool(ctx context.Context, query string) (*contract.FindResult
 			result.SelectedToolRef = tool.ToolRef
 			result.Selected = selectedToolFromEntry(decision.Selected, l.schemaPreview(tool.InputSchema))
 			result.Reason = decision.Selected.Reason
-			result.Alternatives = l.alternatives(ranking)
+			result.Alternatives = l.alternatives(decision.Matches)
 			if l.inlineFullSchema(tool.InputSchema) {
-				// Fast path: the schema is small enough to deliver now, so the
-				// describeTool hop becomes the exception rather than the ritual.
+				// Inline small schemas so agents can invoke in one more call.
 				result.Selected.InputSchema = tool.InputSchema
 				result.Selected.SchemaPreview = nil
 				callArgs := map[string]any{"toolRef": tool.ToolRef, "arguments": argumentSkeleton(tool.InputSchema)}
@@ -86,15 +85,15 @@ func (l *live) FindTool(ctx context.Context, query string) (*contract.FindResult
 					Reason:    "The full inputSchema is inlined — invoke directly.",
 				}
 				result.AgentInstruction = "The selected tool's full inputSchema is inlined above. Call callTool directly " +
-					"with arguments matching it; use describeTool only if the schema is unclear."
+					"with arguments matching it; use findTool with toolRef to inspect the schema again."
 			} else {
 				result.NextAction = &contract.NextAction{
-					Tool:      "describeTool",
+					Tool:      "findTool",
 					ToolRef:   tool.ToolRef,
 					Arguments: map[string]any{"toolRef": tool.ToolRef},
 					Reason:    "Inspect exact schema before invoking through callTool.",
 				}
-				result.AgentInstruction = "Use describeTool to inspect the selected tool's full schema before invoking it through callTool."
+				result.AgentInstruction = "Use findTool with toolRef to inspect the selected tool's full schema before invoking it through callTool."
 			}
 		}
 
@@ -102,7 +101,7 @@ func (l *live) FindTool(ctx context.Context, query string) (*contract.FindResult
 		if decision.Selected != nil {
 			result.SelectedToolRef = decision.Selected.Tool.ToolRef
 			result.Selected = selectedToolFromEntry(decision.Selected, l.schemaPreview(decision.Selected.Tool.InputSchema))
-			result.Alternatives = l.alternatives(ranking)
+			result.Alternatives = l.alternatives(decision.Matches)
 			result.Reason = fmt.Sprintf("Multiple tools match %q — top two are too close to separate confidently.", query)
 			result.NextAction = &contract.NextAction{
 				Tool:   "callTool",
@@ -120,9 +119,7 @@ func (l *live) FindTool(ctx context.Context, query string) (*contract.FindResult
 		result.AgentInstruction = "Two tools match closely. Compare the candidates' inlined schemas and call the better fit with callTool."
 
 	case search.DecisionNoGoodMatch:
-		if decision.Selected != nil {
-			result.Reason = fmt.Sprintf("No indexed tool strongly matches %q.", query)
-		}
+		result.Reason = fmt.Sprintf("No indexed tool strongly matches %q.", query)
 		result.NextAction = &contract.NextAction{
 			Tool:   "findTool",
 			Reason: "Retry findTool with a more specific capability query.",
@@ -134,6 +131,7 @@ func (l *live) FindTool(ctx context.Context, query string) (*contract.FindResult
 	}
 
 	if ranking.SemanticDegraded {
+		result.SemanticDegraded = true
 		note := "Semantic search was requested but is unavailable; results are lexical-only. Run `ozy doctor` to see why and `ozy index` to rebuild the semantic index."
 		if result.AgentInstruction != "" {
 			result.AgentInstruction = note + " " + result.AgentInstruction
@@ -184,20 +182,20 @@ func (l *live) schemaPreview(schema map[string]any) *contract.SchemaPreview {
 
 // fastPathSchemaBytes is the canonical-encoding size at or under which a
 // selected tool's full inputSchema is inlined in the findTool response, so the
-// agent can call directly instead of paying a describeTool round-trip.
+// agent can call directly instead of making a reference lookup.
 // ponytail: constant threshold; make it a budget knob only if real schemas demand tuning.
 const fastPathSchemaBytes = 2048
 
 // alternatives returns the runner-ups after the selected entry, bounded by
 // budgets.findTool.maxResults (selected + alternatives ≤ maxResults).
-func (l *live) alternatives(ranking *search.Ranking) []contract.Alternative {
+func (l *live) alternatives(matches []*search.RankedEntry) []contract.Alternative {
 	maxResults := config.FindToolBudget{}.EffectiveMaxResults()
 	if l.cfg != nil {
 		maxResults = l.cfg.Budgets.FindTool.EffectiveMaxResults()
 	}
 	var out []contract.Alternative
-	for i := 1; i < len(ranking.Entries) && len(out) < maxResults-1; i++ {
-		e := &ranking.Entries[i]
+	for i := 1; i < len(matches) && len(out) < maxResults-1; i++ {
+		e := matches[i]
 		out = append(out, contract.Alternative{
 			ToolRef: e.Tool.ToolRef,
 			Reason:  e.Reason,
@@ -397,7 +395,7 @@ func (l *live) validateArgs(ctx context.Context, toolRef string, args map[string
 		ServerID:  tool.ServerID,
 		Retryable: false,
 		Message:   "arguments do not satisfy the tool schema: " + strings.Join(problems, "; "),
-		AgentInstruction: "Correct the arguments named in the message and re-call callTool; call describeTool to confirm " +
+		AgentInstruction: "Correct the arguments named in the message and re-call callTool; call findTool with toolRef to confirm " +
 			"the exact schema first. Do not retry the same arguments unchanged.",
 	}
 }

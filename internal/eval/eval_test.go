@@ -84,6 +84,22 @@ func TestHygieneFiresOnLexicalFreebie(t *testing.T) {
 	}
 }
 
+func TestHygieneIgnoresUnqualifiedLexicalRank(t *testing.T) {
+	fsys := fstest.MapFS{
+		"catalog/world.json": {Data: []byte(miniCatalog)},
+		"discovery/s.jsonl": {Data: []byte(
+			`{"intent": "tell the crew that lunch is ready", "category": "semantic", "acceptable": ["gmail.send_email"], "rationale": "Deliver a note to the crew."}`)},
+	}
+	corpus, err := Load(fsys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	findings, err := Hygiene(corpus)
+	if err != nil || len(findings) != 0 {
+		t.Fatalf("Hygiene = %+v, %v; want no finding for a tool below the lexical floor", findings, err)
+	}
+}
+
 func TestRunDiscoveryDeterministic(t *testing.T) {
 	corpus, err := Load(evals.Data())
 	if err != nil {

@@ -1,0 +1,24 @@
+{"intent": "Pull every trial account that expires before next Wednesday from PostgreSQL", "category": "transfer", "acceptable": ["postgres.run_query"], "rationale": "Query PostgreSQL for trial accounts expiring before Wednesday."}
+{"intent": "In Postgres, find all orders that were refunded last quarter", "category": "transfer", "acceptable": ["postgres.run_query"], "rationale": "Query Postgres for orders refunded last quarter."}
+{"intent": "What relations can I query in PostgreSQL?", "category": "transfer", "acceptable": ["postgres.list_tables"], "rationale": "List tables and views in PostgreSQL."}
+{"intent": "Please notify the support rotation that maintenance has started", "category": "transfer", "acceptable": ["slack.post_message"], "rationale": "Send a notification message to the support rotation."}
+{"intent": "Ping the folks in the launch channel about the rollout", "category": "transfer", "acceptable": ["slack.post_message"], "rationale": "Post a message in the launch channel."}
+{"intent": "Can you dig up the chat about promoting the database replica in Slack?", "category": "transfer", "acceptable": ["slack.search_messages"], "rationale": "Search Slack message history for the database replica discussion."}
+{"intent": "Find the class declaration for InvoiceService", "category": "transfer", "acceptable": ["opengrok.get_definition"], "rationale": "Find the source code definition of InvoiceService."}
+{"intent": "Where is reconcileCustomer actually defined?", "category": "transfer", "acceptable": ["opengrok.get_definition"], "rationale": "Locate the source definition of reconcileCustomer."}
+{"intent": "Let's make a PR for the retry fix in GitHub", "category": "transfer", "acceptable": ["github.create_pull_request"], "rationale": "Create a pull request in GitHub."}
+{"intent": "Find the PRs mentioning the billing change in GitHub", "category": "transfer", "acceptable": ["github.search_issues"], "rationale": "Search GitHub pull requests for the billing change."}
+{"intent": "Could you look up the checkout defects in Jira?", "category": "transfer", "acceptable": ["jira.search_issues"], "rationale": "Search Jira for reported checkout defects."}
+{"intent": "Show the open integration incidents tracked in Jira", "category": "transfer", "acceptable": ["jira.search_issues"], "rationale": "Search Jira for open integration incidents."}
+{"intent": "Leave a comment on the Jira ticket about the workaround", "category": "transfer", "acceptable": ["jira.add_comment"], "rationale": "Add a comment to the Jira issue."}
+{"intent": "Find that email from the freight broker in Gmail", "category": "transfer", "acceptable": ["gmail.search_emails"], "rationale": "Search Gmail for an email from the freight broker."}
+{"intent": "What did Jordan write in the email in my Gmail inbox?", "category": "transfer", "acceptable": ["gmail.search_emails"], "rationale": "Search Gmail for email from Jordan."}
+{"intent": "Please email Dana a copy of the agenda", "category": "transfer", "acceptable": ["gmail.send_email"], "rationale": "Send an email with the agenda to Dana."}
+{"intent": "Am I free after lunch or do I have something on my calendar?", "category": "transfer", "acceptable": ["gcalendar.list_events"], "rationale": "List calendar events after lunch."}
+{"intent": "Reserve forty minutes tomorrow for a vendor call on the calendar", "category": "transfer", "acceptable": ["gcalendar.create_event"], "rationale": "Create a calendar event for a vendor call."}
+{"intent": "What is underneath the local artifacts directory?", "category": "transfer", "acceptable": ["filesystem.list_directory"], "rationale": "List contents of the local artifacts directory."}
+{"intent": "Keep a local copy of these meeting notes so I can reopen them", "category": "transfer", "acceptable": ["filesystem.write_file"], "rationale": "Save meeting notes to a local file."}
+{"intent": "See if there's a write-up about our on-call rotation in Confluence", "category": "transfer", "acceptable": ["confluence.search_pages"], "rationale": "Search Confluence wiki pages for the on-call rotation."}
+{"intent": "Find source references to refreshToken in the GitHub repository", "category": "transfer", "acceptable": ["github.search_code"], "rationale": "Search GitHub source code for references to refreshToken."}
+{"intent": "What does the local changelog say?", "category": "transfer", "acceptable": ["filesystem.read_file"], "rationale": "Read the local changelog file."}
+{"intent": "Open the Confluence page with ID DEV-540 to read it", "category": "transfer", "acceptable": ["confluence.get_page"], "rationale": "Get the Confluence wiki page by ID DEV-540."}

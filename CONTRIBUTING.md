@@ -7,9 +7,7 @@ build, test, and develop Ozy locally. End-user documentation lives in
 
 ## Requirements
 
-- **Go 1.26+** (see `go.mod`)
-- **Python 3.10+** with `uv` (only required if you exercise semantic search /
-  the embedding sidecar)
+- **Go 1.27+** (see `go.mod`)
 - **make**
 
 ## Getting the source
@@ -60,7 +58,7 @@ end-to-end smoke test before opening a pull request.
 ├── cmd/ozy/           # `ozy` binary entry point
 ├── cmd/ozy-install/   # one-command install/uninstall bootstrap (runs before `ozy` exists)
 ├── internal/          # implementation packages (broker, catalog, CLI, installer, paths, MCP adapter, …)
-├── sidecar/           # Python embedding sidecar (FastEmbed + turbovec / FAISS)
+├── internal/embedding/ # bundled BGE model and vector cache
 ├── evals/             # committed evaluation corpus, scoreboard, and methodology
 ├── examples/          # starter ozy.jsonc and real MCP example configs
 ├── openspec/          # OpenSpec change proposals driving implementation
@@ -83,8 +81,7 @@ end-to-end smoke test before opening a pull request.
 - **Concurrency**: respect `context.Context` cancellation; never leak
   goroutines. Long-running operations must terminate on context done.
 - **Logging**: structured (`slog`). Keep log lines machine-parseable.
-- **Public surface**: any change to the three MCP tools (`findTool`,
-  `describeTool`, `callTool`) is a contract change and must update `SPEC.md`
+- **Public surface**: any change to the two MCP tools (`findTool` and `callTool`) is a contract change and must update `SPEC.md`
   in the same change.
 
 ## Commit and PR guidelines

@@ -36,11 +36,6 @@
     }
   },
 
-  "embedding": {
-    "provider": "python-local",
-    "required": false
-  },
-
   "budgets": {
     "findTool": {
       "maxResults": 5,

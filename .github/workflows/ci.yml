@@ -5,6 +5,9 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   build-test:
     runs-on: ubuntu-latest
@@ -13,7 +16,7 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          go-version: stable
+          go-version-file: go.mod
           cache: true
 
       - name: Build
@@ -23,12 +26,12 @@ jobs:
         run: make test
 
   # The installer's PATH edits, shell rc handling, and filesystem/permission
-  # behavior are platform-specific, so the installer + paths packages run
+  # behavior are platform-specific. Installer, paths, and inference tests run
   # natively on each OS. Linux covers the state machine, dependency mocks,
   # non-TTY/dry-run, and retry paths; macOS and Windows add the native
-  # PATH/rc/filesystem coverage. No real installs run — every test uses fakes.
-  installer:
-    name: installer (${{ matrix.os }})
+  # PATH/rc/filesystem coverage. The inference test runs the bundled model.
+  platform:
+    name: platform (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
@@ -39,11 +42,11 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          go-version: stable
+          go-version-file: go.mod
           cache: true
 
-      - name: Installer + paths tests
-        run: go test ./internal/installer/... ./internal/paths/...
+      - name: Installer, paths, and bundled CPU embeddings
+        run: go test ./internal/installer/... ./internal/paths/... ./internal/embedding/...
 
   lint:
     runs-on: ubuntu-latest
@@ -52,10 +55,10 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          go-version: stable
+          go-version-file: go.mod
           cache: true
 
       - name: golangci-lint
         uses: golangci/golangci-lint-action@v8
         with:
-          version: v2.12.2
+          version: v2.13.2

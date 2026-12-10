@@ -80,7 +80,6 @@ Agents should initially see a minimal stable Ozy-facing interface.
 MVP agent-facing MCP tools:
 
 - `findTool`
-- `describeTool`
 - `callTool`
 
 Future additions must justify their context cost and prove they do not undermine the small-surface model.
@@ -186,8 +185,8 @@ MVP includes:
 - persistent tool catalog;
 - lexical search baseline;
 - optional semantic search;
-- optional Python embedding/indexing worker;
-- `findTool`, `describeTool`, and `callTool` contracts;
+- bundled local semantic inference;
+- `findTool` and `callTool` contracts;
 - brokered invocation of downstream MCP tools;
 - offline searchable catalog behavior;
 - schema freshness and drift detection;
@@ -241,7 +240,7 @@ Ozy consists of:
    Provides lexical search as baseline and semantic search as optional enhancement.
 
 7. **Embedding/indexing worker**  
-   Optional component, likely Python-backed, responsible for local embeddings and future reranking/index enrichment.
+   In-process component that generates and caches local embeddings.
 
 8. **Eval/measurement layer**  
    Runs scenarios, compares direct-MCP vs Ozy flows, and reports correctness and token economy.
@@ -290,7 +289,7 @@ A downstream tool moves through this lifecycle:
    Agents can discover the tool using `findTool` even if the downstream server is later offline, provided cached catalog data exists.
 
 6. **Describable**  
-   Agents can inspect schema and usage guidance using `describeTool`.
+   Agents can inspect schema and usage guidance by passing a `toolRef` to `findTool`.
 
 7. **Callable**  
    Agents can invoke the downstream tool through `callTool` only when the target server is reachable and schema/argument checks pass.
@@ -378,8 +377,8 @@ Response requirements:
 - include selected best tool when confidence allows;
 - include confidence and reason (the reason names the highest-signal matched terms, ranked by corpus IDF — never stopword noise);
 - include `callableNow` and server status as reconciled state from the most recent index run;
-- include the schema preview for large schemas — but inline the full `inputSchema` plus a `recommendedCall` when the schema is small (the fast path), so the agent can invoke directly and `describeTool` becomes the exception;
-- include next action (`callTool` on the fast path, `describeTool` otherwise);
+- include the schema preview for large schemas — but inline the full `inputSchema` plus a `recommendedCall` when the schema is small (the fast path), so the agent can invoke directly and skip a separate lookup;
+- include next action (`callTool` on the fast path, `findTool` with `toolRef` otherwise);
 - include likely follow-up tools when obvious;
 - include up to `budgets.findTool.maxResults − 1` ranked alternatives, each with a one-line reason;
 - include avoid/repair guidance where useful;
@@ -414,7 +413,7 @@ Example shape:
     "catalogAgeSeconds": 5400
   },
   "nextAction": {
-    "tool": "describeTool",
+    "tool": "findTool",
     "arguments": {
       "toolRef": "atlassian.confluence_search"
     },
@@ -442,9 +441,9 @@ Decision values are explicit, and every listed value is emittable by the live br
 
 `catalog_empty` means Ozy has no indexed tools to search. It must instruct the agent not to infer absence of capability and should direct the user or agent toward `ozy doctor`, indexing, or configuration repair.
 
-Even ambiguous responses must be instructional — and self-consistent: an `ambiguous` response inlines the close candidates' schemas, so its instruction directs the agent to compare the inlined candidates and call the chosen one, never to re-fetch those same schemas with `describeTool`.
+Even ambiguous responses must be instructional — and self-consistent: an `ambiguous` response inlines the close candidates' schemas, so its instruction directs the agent to compare the inlined candidates and call the chosen one, never to re-fetch those same schemas with a reference lookup.
 
-### 9.2 `describeTool`
+### 9.2 `findTool` by reference
 
 Purpose:
 
@@ -646,24 +645,39 @@ Ozy should index:
 
 ### 10.3 Hybrid search
 
-When semantic search is enabled, Ozy combines the lexical and semantic
-rankings with **Reciprocal Rank Fusion (RRF)**:
+When semantic search is enabled, Ozy ranks candidates with a weighted blend
+of normalized BM25 and bundled BGE cosine similarity:
 
 ```text
-score(tool) = Σ_lists  1 / (k + rank_in_list)      with k = 60
+lexical = BM25 / (BM25 + 6)
+semantic = clamp((cosine - 0.45) / 0.35, 0, 1)
+score = 0.20 * lexical + 0.80 * semantic
 ```
 
-RRF is rank-based, so the BM25 lexical scores and the cosine similarities
-from the sidecar do not need to be calibrated to a common scale. With no
-semantic signal, RRF over the single lexical list reduces to the lexical
-order, so the degraded path is identical to today's baseline.
+Lexical-only search orders candidates by the normalized BM25 score. Ozy ignores
+common function words in queries. A provider name or generic lookup verb alone
+does not contribute lexical evidence when other query terms are unmatched.
+Discovery and evaluation normalize downstream tool metadata through the same
+catalog builder, and ranking deduplicates capability aliases that repeat
+titles or descriptions from an older catalog.
 
-The `use` vs. `ambiguous` decision is made on the RRF gap between the top two
-entries; `no_good_match` is gated on an absolute component floor
-(normalized lexical relevance OR cosine similarity) because RRF alone carries
-no absolute relevance. The floors and the RRF `k` are named tunable constants
-in `internal/search` and can be calibrated against the discovery evals
-(§14.1).
+Recognized actions restrict recommendations to compatible tools. Provider
+requirements restrict candidates before recommendation. A natural product name
+can match a tool in a multi-product integration. The explicit `server:ID`
+qualifier requires a matching server ID. Both rankers score the capability
+after recognized provider qualifiers are extracted. Common paraphrases can
+add canonical operation terms when the query identifies a matching resource,
+such as a source symbol, a local directory, or database rows.
+Document lookups distinguish searching a named wiki by topic from reading a
+page by ID. Local file lookups distinguish finding files from reading their
+contents, using local paths and file metadata as evidence of scope.
+Schedule lookups and personal availability checks use compatible calendar
+read tools. Availability across multiple calendars or meeting rooms requires
+a tool whose metadata or input schema supports that scope.
+A compatible candidate must reach either the normalized lexical floor (0.35)
+or the bundled BGE cosine floor (0.57). If the catalog is populated and no
+candidate qualifies, `findTool` returns `no_good_match`. The score gap between the
+top two qualifying candidates controls the `use` versus `ambiguous` decision.
 
 `findTool` responses should be able to say why a tool matched, for example:
 
@@ -673,52 +687,19 @@ Matched lexical term "confluence" and semantic intent "internal wiki search".
 
 ### 10.4 Embedding/indexing architecture
 
-Ozy ships with an **integrated Python embedding sidecar** that the Go daemon
-launches and supervises. The sidecar speaks newline-delimited JSON over its
-standard input/output, with the daemon owning the lifecycle (provisioning,
-spawn, health-check, shutdown) and stderr drained for logs.
+Ozy embeds a pinned quantized BGE model and tokenizer in the Go binary. Hugot
+and GoMLX run them in-process on CPU. Text embeddings use the first token,
+normalized to unit length. Queries receive the model's retrieval prefix.
 
-Boundary:
+A local cache beside the catalog stores vectors keyed by tool reference and
+embedding text hash. A model version change rebuilds the cache. Discovery and
+search reconcile entries against the current catalog, including tools retained
+when a downstream server is offline. Search filters by reference or server and
+scores matching vectors with exact cosine similarity.
 
-- **Go** owns runtime, daemon, MCP, CLI, catalog authority, brokered calls,
-  online search, and the lexical BM25 ranker.
-- **Python sidecar** owns the embedding model, the embedding-metadata store
-  (SQLite, the `toolRef ↔ vector_id` map, content hashes, model/version
-  metadata, and raw float32 vectors), and the ANN index. It does NOT own
-  Ozy's authoritative catalog of tools, schemas, or runtime status.
-- **Vector index** is a derived artifact, rebuildable from SQLite. The default
-  backend is **turbovec** (`IdMapIndex` with 4-bit quantization and kernel-level
-  allowlist filtering); **FAISS** (`IndexIDMap` over `IndexFlatIP` with
-  `IDSelectorBatch` allowlist) is an opt-in alternative selected before the
-  first index is built. Switching backends after the first index requires a
-  rebuild.
-
-**Vector backend selection is fixed before the first index and immutable
-after** — a mismatch between configured and recorded backend forces a
-rebuild from SQLite rather than serving mixed artifacts.
-
-**Facet-scoped search** resolves a facet (e.g. `server_id = "atlassian"`) in
-SQLite to an allowlist of `vector_id`s, then passes that allowlist to the
-index. Filtering happens inside the search kernel; results are not
-over-fetched and post-filtered.
-
-**Provisioning and supervision** are owned by the daemon. When semantic search
-is enabled, the daemon resolves a Python interpreter, creates a pinned
-isolated environment under XDG state via `uv` (with a `python -m venv` +
-`pip` fallback), installs `fastembed` and `turbovec` (`faiss-cpu` only when
-the FAISS backend is selected), caches the env, and starts the sidecar.
-Provisioning never blocks daemon readiness: any failure (no `uv`, no
-`python3`, pip install error) leaves the daemon ready in lexical-only mode
-with a surfaced notice. The planned standalone bootstrap/installer change
-will replace this interim on-demand provisioner.
-
-The Go client in `internal/sidecar` speaks the JSONL protocol
-(`health`/`upsert`/`delete`/`query`/`stats`), drains stderr to a logger,
-enforces per-request timeouts, and returns "unavailable" (not an error) on
-any failure so the engine degrades.
-
-The full protocol shape and request/response payloads are documented in
-`sidecar/README.md`.
+Hybrid search is enabled on first use and needs no model download.
+If inference fails, the search response surfaces the lexical fallback and
+`ozy doctor` reports the embedding check.
 
 ---
 
@@ -752,10 +733,6 @@ servers:
     callTimeout: 60000   # per-callTool budget (ms): connect + execute; a call
                          # killed by this deadline reports retryable: false
 
-embedding:
-  provider: python-local
-  required: false
-
 search:
   lexical:
     enabled: true
@@ -767,8 +744,6 @@ budgets:
   findTool:
     maxResults: 5              # bounds selected + alternatives in a findTool response
     includeFullSchemas: false  # force schema inlining regardless of the fast-path size threshold
-  describeTool:
-    includeExamples: true
   callTool:
     maxResultBytes: 65536
 
@@ -779,7 +754,7 @@ cache:
 ```
 
 The `cache` section toggles the broker result cache. It memoizes
-`findTool`/`describeTool` results and read-only `callTool` results within the
+`findTool` results for queries and exact references and read-only `callTool` results within the
 TTL, keyed by a content hash of the request folded with the catalog generation
 (findTool) or the target tool's schema hash (describe/call). `callTool` is cached
 only for tools whose downstream `readOnlyHint` is true — write tools and tools of
@@ -820,7 +795,7 @@ Ozy should maintain explicit response budgets.
 Default expectations:
 
 - `findTool` returns previews, not full schemas;
-- `describeTool` returns one full schema at a time;
+- `findTool` with a `toolRef` returns one full schema at a time;
 - `callTool` avoids unbounded result dumps;
 - large downstream results are either paginated, summarized, or clearly marked as truncated;
 - errors are structured and concise;
@@ -858,7 +833,7 @@ Grading approach:
    Given an intent, does `findTool` identify the correct tool?
 
 2. **Tool description**  
-   Does `describeTool` give enough schema and examples for a model to form a valid call?
+   Does `findTool` by reference give enough schema and examples for a model to form a valid call?
 
 3. **Tool invocation**  
    Does `callTool` successfully route and validate downstream calls?
@@ -1070,7 +1045,7 @@ A change is not complete until it satisfies the relevant gates below.
 
 ### 19.1 Contract gate
 
-- Does the change preserve or intentionally update `findTool`, `describeTool`, or `callTool` behavior?
+- Does the change preserve or intentionally update `findTool` or `callTool` behavior?
 - Are response shapes still instructional?
 - Do `agentInstruction`, `nextAction`, `recommendedCall`, and `avoid` fields meet the actionable, conditional, and grounded quality criteria?
 - Are errors structured and repair-oriented?
@@ -1108,7 +1083,7 @@ A change is not complete until it satisfies the relevant gates below.
 The current accepted baseline is:
 
 - Go for trusted runtime, daemon, MCP adapter, CLI, broker, catalog authority, and online search.
-- Optional Python worker for embeddings/indexing enrichment.
+- Bundled BGE CPU inference via Hugot and GoMLX.
 - Lexical search as mandatory baseline.
 - Semantic search as optional enhancement.
 - MCP adapter as required agent-agnostic interface.
@@ -1146,7 +1121,7 @@ Avoid these unless a proposal explicitly justifies them:
 
 - exposing all downstream tools directly by default;
 - making Ozy unusable without embeddings;
-- making Python required for basic search/call behavior;
+- requiring a separate runtime for search or invocation;
 - returning search results without next-action guidance;
 - hiding offline/stale state;
 - silently invoking changed schemas;

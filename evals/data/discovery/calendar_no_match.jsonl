@@ -1,0 +1,16 @@
+{"intent": "Find a time when Alice and Morgan are both free across their calendars", "category": "no_match", "acceptable": [], "rationale": "The catalog has no free-busy tool that accepts multiple participants."}
+{"intent": "Compare everyone's availability across three calendars for the kickoff", "category": "no_match", "acceptable": [], "rationale": "The catalog has no cross-calendar availability comparison."}
+{"intent": "Get the calendar free/busy report for the entire product team", "category": "no_match", "acceptable": [], "rationale": "The calendar event list cannot return a team free-busy report."}
+{"intent": "Find a free conference room at 2 tomorrow", "category": "no_match", "acceptable": [], "rationale": "The catalog has no room inventory or room availability tool."}
+{"intent": "Find a flight through my calendar on Wednesday", "category": "no_match", "acceptable": [], "rationale": "The calendar catalog has no flight inventory tool."}
+{"intent": "Is this software free to use tomorrow?", "category": "no_match", "acceptable": [], "rationale": "The catalog has no software price lookup."}
+{"intent": "Reschedule Tuesday's calendar appointment to Friday", "category": "no_match", "acceptable": [], "rationale": "The calendar catalog has no update or rescheduling operation."}
+{"intent": "Move my afternoon appointment to the next day", "category": "no_match", "acceptable": [], "rationale": "The calendar catalog has no event move operation."}
+{"intent": "Cancel the dentist appointment on my calendar", "category": "no_match", "acceptable": [], "rationale": "The calendar catalog has no event cancellation operation."}
+{"intent": "Accept the lunch invitation in Google Calendar", "category": "no_match", "acceptable": [], "rationale": "The calendar catalog has no invitation response operation."}
+{"intent": "Decline the meeting invite in Google Calendar", "category": "no_match", "acceptable": [], "rationale": "The calendar catalog has no invitation response operation."}
+{"intent": "Share my calendar with the design team", "category": "no_match", "acceptable": [], "rationale": "The calendar catalog has no calendar sharing operation."}
+{"intent": "Export Friday's calendar appointments as an ICS file", "category": "no_match", "acceptable": [], "rationale": "The calendar catalog has no ICS export operation."}
+{"intent": "Check if I'm free after lunch using Jira", "category": "no_match", "acceptable": [], "rationale": "Jira has no calendar availability operation."}
+{"intent": "Am I free next Friday in Apple Calendar?", "category": "no_match", "acceptable": [], "rationale": "Apple Calendar is absent from the catalog."}
+{"intent": "Book a hotel room on my calendar for Friday", "category": "no_match", "acceptable": [], "rationale": "The calendar catalog has no hotel booking operation."}

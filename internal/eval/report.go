@@ -173,7 +173,7 @@ func writeErgonomicsSection(b *strings.Builder, r *ErgonomicsReport) {
 func writeTokenSection(b *strings.Builder, m *TokenEconomyMetrics) {
 	fmt.Fprintln(b, "## Token economy")
 	fmt.Fprintln(b)
-	fmt.Fprintf(b, "Direct-MCP loads **%d** tokens of tool schemas at startup; Ozy loads **%d** (its three tools) — a **%.0f%%** reduction. _Estimator: %s._\n\n",
+	fmt.Fprintf(b, "Direct-MCP loads **%d** tokens of tool schemas at startup; Ozy loads **%d** (its two tools) — a **%.0f%%** reduction. _Estimator: %s._\n\n",
 		m.DirectStartupTokens, m.OzyStartupTokens, m.StartupReductionRatio*100, m.Estimator)
 	fmt.Fprintln(b, "| Path | Startup tokens | Tokens-to-success | Largest payload | Broker calls |")
 	fmt.Fprintln(b, "| --- | ---: | ---: | ---: | ---: |")

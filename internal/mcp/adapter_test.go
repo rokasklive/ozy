@@ -67,7 +67,7 @@ func textContent(t *testing.T, res *mcpsdk.CallToolResult) string {
 	return tc.Text
 }
 
-func TestAdapter_AdvertisesExactlyThreeTools(t *testing.T) {
+func TestAdapter_AdvertisesExactlyTwoTools(t *testing.T) {
 	cs := connect(t)
 	list, err := cs.ListTools(context.Background(), nil)
 	if err != nil {
@@ -77,7 +77,7 @@ func TestAdapter_AdvertisesExactlyThreeTools(t *testing.T) {
 	for _, tool := range list.Tools {
 		got[tool.Name] = true
 	}
-	want := []string{"findTool", "describeTool", "callTool"}
+	want := []string{"findTool", "callTool"}
 	if len(list.Tools) != len(want) {
 		t.Errorf("advertised %d tools, want %d: %v", len(list.Tools), len(want), got)
 	}
@@ -349,8 +349,12 @@ func TestAdapter_IntegrationWithFixtureDownstreamServer(t *testing.T) {
 		DownstreamToolName: "fixture_search",
 		Title:              "Fixture Search",
 		Description:        "Search fixture data",
-		ServerStatus:       catalog.ServerOnline,
-		CallableNow:        true,
+		InputSchema: map[string]any{
+			"type":       "object",
+			"properties": map[string]any{"query": map[string]any{"type": "string"}},
+		},
+		ServerStatus: catalog.ServerOnline,
+		CallableNow:  true,
 	})
 	_ = store.PutTool(context.Background(), catalog.Tool{
 		ToolRef:            "fixture.fixture_read",
@@ -379,7 +383,7 @@ func TestAdapter_IntegrationWithFixtureDownstreamServer(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = cs.Close() })
 
-	// Verify Ozy advertises exactly its three tools.
+	// Verify Ozy advertises exactly its two tools.
 	list, err := cs.ListTools(context.Background(), nil)
 	if err != nil {
 		t.Fatalf("ListTools: %v", err)
@@ -388,7 +392,7 @@ func TestAdapter_IntegrationWithFixtureDownstreamServer(t *testing.T) {
 	for _, tool := range list.Tools {
 		got[tool.Name] = true
 	}
-	for _, name := range []string{"findTool", "describeTool", "callTool"} {
+	for _, name := range []string{"findTool", "callTool"} {
 		if !got[name] {
 			t.Errorf("missing Ozy tool %q", name)
 		}
@@ -410,8 +414,32 @@ func TestAdapter_IntegrationWithFixtureDownstreamServer(t *testing.T) {
 	if !ok || sel["toolRef"] != "fixture.fixture_search" {
 		t.Fatalf("selected = %v, want fixture.fixture_search", payload["selected"])
 	}
-	if len(payload["alternatives"].([]any)) != 1 {
-		t.Errorf("alternatives len = %d, want 1 runner-up", len(payload["alternatives"].([]any)))
+	if payload["alternatives"] != nil {
+		t.Errorf("alternatives = %v, want no unrelated runner-up", payload["alternatives"])
+	}
+
+	lookup, err := cs.CallTool(context.Background(), &mcpsdk.CallToolParams{
+		Name: "findTool", Arguments: map[string]any{"toolRef": "fixture.fixture_search"},
+	})
+	if err != nil || lookup.IsError {
+		t.Fatalf("findTool by reference = %+v, %v", lookup, err)
+	}
+	schema := textPayload(t, lookup)
+	input, _ := schema["inputSchema"].(map[string]any)
+	props, _ := input["properties"].(map[string]any)
+	if schema["toolRef"] != "fixture.fixture_search" || props["query"] == nil {
+		t.Fatalf("findTool by reference should give the exact schema: %+v", schema)
+	}
+
+	absent, err := cs.CallTool(ctx, &mcpsdk.CallToolParams{
+		Name: "findTool", Arguments: map[string]any{"query": "translate this recording into French"},
+	})
+	if err != nil || absent.IsError {
+		t.Fatalf("absent capability = %+v, %v", absent, err)
+	}
+	refusal := textPayload(t, absent)
+	if refusal["decision"] != "no_good_match" || refusal["selectedToolRef"] != nil || refusal["nextAction"] == nil {
+		t.Fatalf("absent capability should abstain with retry guidance: %+v", refusal)
 	}
 }
 
@@ -495,14 +523,14 @@ func TestAdapter_CallToolInvokesFixtureDownstreamAndNormalizesResult(t *testing.
 	if err != nil {
 		t.Fatalf("ListTools: %v", err)
 	}
-	if len(list.Tools) != 3 {
-		t.Errorf("advertised %d tools, want 3: %+v", len(list.Tools), list.Tools)
+	if len(list.Tools) != 2 {
+		t.Errorf("advertised %d tools, want 2: %+v", len(list.Tools), list.Tools)
 	}
 	advertised := make(map[string]bool, len(list.Tools))
 	for _, tool := range list.Tools {
 		advertised[tool.Name] = true
 	}
-	for _, name := range []string{"findTool", "describeTool", "callTool"} {
+	for _, name := range []string{"findTool", "callTool"} {
 		if !advertised[name] {
 			t.Errorf("missing advertised tool %q", name)
 		}
@@ -781,5 +809,30 @@ func TestIntegration_DaemonIndexesThenFindDescribeCall(t *testing.T) {
 	}
 	if !cr.OK {
 		t.Error("CallTool.OK = false, want true")
+	}
+}
+
+func TestFindToolRequiresExactlyOneInput(t *testing.T) {
+	cs := connect(t)
+	ctx := context.Background()
+	for _, args := range []map[string]any{
+		{},
+		{"query": "search wiki", "toolRef": "wiki.search"},
+		{"query": "  "},
+	} {
+		result, err := cs.CallTool(ctx, &mcpsdk.CallToolParams{Name: "findTool", Arguments: args})
+		if err != nil || !result.IsError {
+			t.Fatalf("findTool(%v) = %+v, %v; want an argument error", args, result, err)
+		}
+	}
+	result, err := cs.CallTool(ctx, &mcpsdk.CallToolParams{
+		Name: "findTool", Arguments: map[string]any{"toolRef": "wiki.search"},
+	})
+	if err != nil || !result.IsError {
+		t.Fatalf("unknown toolRef = %+v, %v; want a tool lookup error", result, err)
+	}
+	payload := textPayload(t, result)
+	if detail, ok := payload["error"].(map[string]any); !ok || detail["type"] != "TOOL_NOT_FOUND" {
+		t.Fatalf("unknown toolRef error = %v", payload)
 	}
 }

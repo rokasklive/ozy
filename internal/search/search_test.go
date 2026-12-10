@@ -194,7 +194,7 @@ func TestEngine_Find_ScoresAreDifferentForDifferentQueries(t *testing.T) {
 	}
 }
 
-// fakeSemantic is a configurable Semantic provider used to test RRF ordering,
+// fakeSemantic is a configurable Semantic provider used to test hybrid ordering,
 // component-floor gating, and degradation.
 type fakeSemantic struct {
 	hits      []SemanticHit
@@ -252,75 +252,35 @@ func TestEngine_Find_PerQuerySemanticFailureDegradesToLexical(t *testing.T) {
 	}
 }
 
-func TestEngine_Find_RRFFusesLexicalAndSemanticRankLists(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	store := storeWithTools(t, []catalog.Tool{
-		{ToolRef: "a.lex_top", ServerID: "a", DownstreamToolName: "x", Title: "X", Description: "alpha beta gamma"},
-		{ToolRef: "b.sem_top", ServerID: "b", DownstreamToolName: "y", Title: "Y", Description: "delta epsilon"},
-	})
-	// Lexical rank: a.lex_top first, b.sem_top second.
-	// Semantic rank: b.sem_top first (cosine 0.7), a.lex_top second (cosine 0.4).
-	// With RRF, both contribute; whichever has better combined rank wins.
-	sem := &fakeSemantic{
-		available: true,
-		hits: []SemanticHit{
-			{ToolRef: "b.sem_top", Score: 0.7},
-			{ToolRef: "a.lex_top", Score: 0.4},
-		},
-	}
-	engine := New(store, sem)
-	ranking, err := engine.Find(ctx, "alpha")
-	if err != nil {
-		t.Fatalf("Find() error = %v", err)
-	}
-	if !ranking.SemanticAvailable || ranking.SemanticDegraded {
-		t.Fatalf("ranking flags: available=%v degraded=%v, want both false for healthy provider", ranking.SemanticAvailable, ranking.SemanticDegraded)
-	}
-	if len(ranking.Entries) < 2 {
-		t.Fatalf("entries = %d, want 2", len(ranking.Entries))
-	}
-	// Lexical: a.lex_top is rank 1. Semantic: a.lex_top is rank 2.
-	// a.lex_top RRF = 1/61 + 1/62 ≈ 0.0328. b.sem_top: lex rank 2, sem rank 1
-	// -> 1/62 + 1/61 ≈ 0.0326. Top is a.lex_top.
-	if ranking.Entries[0].Tool.ToolRef != "a.lex_top" {
-		t.Errorf("top = %s, want a.lex_top (lexical rank 1)", ranking.Entries[0].Tool.ToolRef)
-	}
-	if ranking.Entries[1].Tool.ToolRef != "b.sem_top" {
-		t.Errorf("runner-up = %s, want b.sem_top", ranking.Entries[1].Tool.ToolRef)
-	}
-}
-
-func TestEngine_Find_RRFReranksWhenSemanticFavorsDifferentWinner(t *testing.T) {
+func TestEngineBlendsScoreGaps(t *testing.T) {
 	t.Parallel()
 	store := storeWithTools(t, []catalog.Tool{
-		// All three share query terms so lexical rank follows toolRef order.
-		{ToolRef: "a.term", ServerID: "a", DownstreamToolName: "term", Title: "search term alpha", Description: "alpha beta"},
-		{ToolRef: "b.term", ServerID: "b", DownstreamToolName: "term", Title: "search term beta", Description: "beta gamma"},
-		{ToolRef: "c.term", ServerID: "c", DownstreamToolName: "term", Title: "search term gamma", Description: "gamma delta"},
+		{ToolRef: "a.search_alpha", ServerID: "a", DownstreamToolName: "search_alpha", Title: "Search alpha"},
+		{ToolRef: "b.search_beta", ServerID: "b", DownstreamToolName: "search_beta", Title: "Search beta", Description: "Search alpha."},
 	})
-	// Semantic strongly prefers c.term (rank 1) and demotes a.term (rank 3).
-	// c.term gets 1/(60+lexRank) + 1/(60+1) — its RRF boost from sem rank 1.
-	sem := &fakeSemantic{
-		available: true,
-		hits: []SemanticHit{
-			{ToolRef: "c.term", Score: 0.95},
-			{ToolRef: "b.term", Score: 0.5},
-			{ToolRef: "a.term", Score: 0.2},
-		},
-	}
-	engine := New(store, sem)
-	ranking, _ := engine.Find(context.Background(), "search term")
-	if len(ranking.Entries) < 3 {
-		t.Fatalf("entries = %d, want 3", len(ranking.Entries))
-	}
-	// a.term: lex 1, sem 3 = 1/61 + 1/63 ≈ 0.03225
-	// b.term: lex 2, sem 2 = 1/62 + 1/62 ≈ 0.03226
-	// c.term: lex 3, sem 1 = 1/63 + 1/61 ≈ 0.03225
-	// These are nearly tied; the test asserts c.term is in the top 2 (i.e.
-	// semantic leg reordered it ahead of a.term) and a.term is not last.
-	if ranking.Entries[0].Tool.ToolRef == "a.term" && ranking.Entries[2].Tool.ToolRef == "c.term" {
-		t.Error("semantic leg failed to rerank: c.term should beat a.term in the top 2")
+	for _, tc := range []struct {
+		name, want       string
+		lexicalTopCosine float64
+	}{
+		{name: "strong lexical match breaks near semantic tie", want: "a.search_alpha", lexicalTopCosine: 0.695},
+		{name: "large semantic gap outweighs lexical advantage", want: "b.search_beta", lexicalTopCosine: 0.45},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sem := &fakeSemantic{available: true, hits: []SemanticHit{
+				{ToolRef: "b.search_beta", Score: 0.70},
+				{ToolRef: "a.search_alpha", Score: tc.lexicalTopCosine},
+			}}
+			ranking, err := New(store, sem).Find(context.Background(), "search alpha")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !ranking.SemanticAvailable || ranking.SemanticDegraded || len(ranking.Entries) != 2 {
+				t.Fatalf("unexpected ranking: %+v", ranking)
+			}
+			if got := ranking.Entries[0].Tool.ToolRef; got != tc.want {
+				t.Errorf("top = %s, want %s", got, tc.want)
+			}
+		})
 	}
 }
 
@@ -331,8 +291,8 @@ func TestDecide_UseDecision(t *testing.T) {
 		{ToolRef: "b.tool2", Title: "Runner Up", Description: "somewhat related"},
 	}
 	entries := []RankedEntry{
-		{Tool: tools[0], LexicalScore: 80, FusedScore: 0.030, Reason: "matched perfectly"},
-		{Tool: tools[1], LexicalScore: 5, FusedScore: 0.018, Reason: "somewhat related"},
+		{Tool: tools[0], LexicalScore: 80, FusedScore: 0.80, Reason: "matched perfectly"},
+		{Tool: tools[1], LexicalScore: 5, FusedScore: 0.45, Reason: "somewhat related"},
 	}
 	ranking := &Ranking{Entries: entries}
 	d := Decide(ranking)
@@ -362,7 +322,7 @@ func TestDecide_AmbiguousDecision(t *testing.T) {
 		{ToolRef: "a.tool1", Title: "First"},
 		{ToolRef: "b.tool2", Title: "Second"},
 	}
-	// Two entries with exactly equal RRF scores (gap = 0): always ambiguous.
+	// Two entries with exactly equal blended scores (gap = 0): always ambiguous.
 	entries := []RankedEntry{
 		{Tool: tools[0], LexicalScore: 50, FusedScore: 0.0328, Reason: "match a"},
 		{Tool: tools[1], LexicalScore: 49, FusedScore: 0.0328, Reason: "match b"},
@@ -382,8 +342,8 @@ func TestDecide_NoGoodMatch_ComponentFloorBelow(t *testing.T) {
 	tools := []catalog.Tool{
 		{ToolRef: "a.tool1", Title: "Some Tool"},
 	}
-	// Lexical score 0.5 -> normalize = 0.5/(0.5+6) ≈ 0.077, below floor 0.20.
-	// Semantic score 0.1, below cosine floor 0.30.
+	// Lexical score 0.5 -> normalize = 0.5/(0.5+6) ≈ 0.077, below floor 0.35.
+	// Semantic score 0.1, below cosine floor 0.57.
 	entries := []RankedEntry{
 		{Tool: tools[0], LexicalScore: 0.5, SemanticScore: 0.1, FusedScore: 0.032, Reason: "weak"},
 	}
@@ -398,7 +358,7 @@ func TestDecide_LexicalFloorPasses(t *testing.T) {
 	tools := []catalog.Tool{
 		{ToolRef: "a.tool1", Title: "Strong Lexical"},
 	}
-	// Lexical score 20 -> normalize = 20/26 ≈ 0.77, above floor 0.20.
+	// Lexical score 20 -> normalize = 20/26 ≈ 0.77, above floor 0.35.
 	// Even with no semantic score, should pass the floor.
 	entries := []RankedEntry{
 		{Tool: tools[0], LexicalScore: 20, FusedScore: 0.032, Reason: "strong"},
@@ -415,7 +375,7 @@ func TestDecide_SemanticFloorPasses(t *testing.T) {
 		{ToolRef: "a.tool1", Title: "No Lexical Match"},
 	}
 	// Weak lexical (0.5 -> 0.077, below floor) BUT strong semantic (0.7, above
-	// 0.30 cosine floor). Should pass via the OR clause.
+	// 0.57 cosine floor). Should pass via the OR clause.
 	entries := []RankedEntry{
 		{Tool: tools[0], LexicalScore: 0.5, SemanticScore: 0.7, FusedScore: 0.032, Reason: "semantic match"},
 	}
@@ -452,9 +412,9 @@ func TestDecide_UseWithHighConfidence(t *testing.T) {
 		{ToolRef: "a.tool1", Title: "Perfect Match"},
 		{ToolRef: "b.tool2", Title: "Weak"},
 	}
-	// Top of both legs (lex 1, sem 1) gives FusedScore = 2/61 = 0.0328.
+	// Both score components support the selected tool.
 	entries := []RankedEntry{
-		{Tool: tools[0], LexicalScore: 200, SemanticScore: 0.8, FusedScore: 0.0328, Reason: "strong match"},
+		{Tool: tools[0], LexicalScore: 200, SemanticScore: 0.8, FusedScore: blendScores(200, 0.8), Reason: "strong match"},
 		{Tool: tools[1], LexicalScore: 1, FusedScore: 0.0160, Reason: "weak"},
 	}
 	d := Decide(&Ranking{Entries: entries})
@@ -514,8 +474,8 @@ func toolRefs(entries []RankedEntry) []string {
 }
 
 // TestEngine_Find_LexicalOrderWithNoSemanticReproduction verifies the design
-// promise: with no semantic signal, RRF over the single lexical list reduces
-// to the lexical order. We assert the relative order of the top two entries
+// promise: with no semantic signal, scores follow
+// the lexical order. We assert the relative order of the top two entries
 // is identical to rankTools' output.
 func TestEngine_Find_LexicalOrderWithNoSemanticReproduction(t *testing.T) {
 	t.Parallel()
@@ -533,5 +493,127 @@ func TestEngine_Find_LexicalOrderWithNoSemanticReproduction(t *testing.T) {
 	}
 	if ranking.Entries[1].Tool.ToolRef != "b.weak" {
 		t.Errorf("runner-up = %s, want b.weak (lexical rank 2)", ranking.Entries[1].Tool.ToolRef)
+	}
+}
+
+func TestDecideSkipsWeakCandidates(t *testing.T) {
+	ranking := &Ranking{Entries: []RankedEntry{
+		{Tool: catalog.Tool{ToolRef: "weak.first"}, LexicalScore: 2, SemanticScore: .54, FusedScore: .031},
+		{Tool: catalog.Tool{ToolRef: "strong.match"}, SemanticScore: .67, FusedScore: .030},
+		{Tool: catalog.Tool{ToolRef: "weak.last"}, LexicalScore: 2, FusedScore: .029},
+	}}
+	d := Decide(ranking)
+	if d.Verdict != DecisionUse || d.Selected.Tool.ToolRef != "strong.match" || d.RunnerUp != nil {
+		t.Fatalf("decision = %+v, want one supported match", d)
+	}
+}
+
+func TestFindRejectsFillerOverlap(t *testing.T) {
+	ctx := context.Background()
+	store := storeWithTools(t, []catalog.Tool{
+		{ToolRef: "files.read", Description: "Read a file from the workspace"},
+	})
+	ranking, err := New(store, nil).Find(ctx, "can you translate this from the original")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := Decide(ranking); d.Verdict != DecisionNoGoodMatch || d.Selected != nil || len(d.Matches) != 0 {
+		t.Fatalf("decision = %+v, want no recommendation", d)
+	}
+}
+
+func TestProviderQualifierDoesNotSupplyLexicalEvidence(t *testing.T) {
+	t.Parallel()
+	store := storeWithTools(t, []catalog.Tool{
+		{ToolRef: "jira.search_issues", ServerID: "jira", DownstreamToolName: "search_issues",
+			Title: "Search Jira issues", Description: "Search Jira issues using a JQL query"},
+	})
+	engine := New(store, nil)
+	for _, query := range []string{"look up the weather forecast using Jira", "use Jira to send a reminder"} {
+		ranking, err := engine.Find(context.Background(), query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d := Decide(ranking); d.Verdict != DecisionNoGoodMatch {
+			t.Errorf("Find(%q) = %s, want no_good_match", query, d.Verdict)
+		}
+	}
+}
+
+func TestDirectoryWordingWithLocalPaths(t *testing.T) {
+	t.Parallel()
+	for _, query := range []string{
+		"see which folders are under ~/artifacts",
+		"see which folders are under ./artifacts",
+		"see which folders are under C:\\artifacts",
+	} {
+		if got := parseIntent(query, nil); got.operation != "enumerate" {
+			t.Errorf("operation for %q = %q, want enumerate", query, got.operation)
+		}
+	}
+	if got := parseIntent("see which folders are under https://example.com/artifacts", nil); got.operation == "enumerate" {
+		t.Fatal("an HTTP URL should not trigger the local directory cue")
+	}
+}
+
+func TestSearchDoesNotCountDuplicatedCapabilityMetadata(t *testing.T) {
+	tool := catalog.Tool{
+		ToolRef: "calendar.create_event", DownstreamToolName: "create_event",
+		Title: "Create Event", Description: "Book a new event on a calendar",
+	}
+	baseline := rankTools("book a flight", []catalog.Tool{tool})[0].LexicalScore
+	tool.CapabilityText = []string{tool.Title, tool.Description, "  CREATE EVENT "}
+	if score := rankTools("book a flight", []catalog.Tool{tool})[0].LexicalScore; score != baseline {
+		t.Fatalf("duplicating title and description changed BM25 from %g to %g", baseline, score)
+	}
+}
+
+func TestFindChecksActionAndProvider(t *testing.T) {
+	t.Parallel()
+	store := storeWithTools(t, []catalog.Tool{
+		{ToolRef: "atlassian.jira_search", ServerID: "atlassian", DownstreamToolName: "jira_search", Title: "Search Jira issues", Description: "Search tickets in Jira"},
+		{ToolRef: "atlassian.wiki_search", ServerID: "atlassian", DownstreamToolName: "wiki_search", Title: "Search Confluence pages"},
+		{ToolRef: "atlassian.jira_update", ServerID: "atlassian", DownstreamToolName: "jira_update", Title: "Update Jira ticket"},
+		{ToolRef: "github.search_issues", ServerID: "github", DownstreamToolName: "search_issues", Title: "Search GitHub issues", Description: "Find and delete closed issues"},
+		{ToolRef: "gmail.send_email", ServerID: "gmail", DownstreamToolName: "send_email", Title: "Send email"},
+		{ToolRef: "slack.post_message", ServerID: "slack", DownstreamToolName: "post_message", Title: "Post Slack message"},
+	})
+	sem := &fakeSemantic{available: true, hits: []SemanticHit{
+		{ToolRef: "atlassian.wiki_search", Score: .92},
+		{ToolRef: "github.search_issues", Score: .90},
+		{ToolRef: "atlassian.jira_search", Score: .75},
+		{ToolRef: "atlassian.jira_update", Score: .73},
+		{ToolRef: "gmail.send_email", Score: .70},
+		{ToolRef: "slack.post_message", Score: .68},
+	}}
+	for _, tc := range []struct{ query, want string }{
+		{"search Jira issues", "atlassian.jira_search"},
+		{"search issues in the Jira", "atlassian.jira_search"},
+		{"search issues server:github", "github.search_issues"},
+		{"search GitHub issues about Jira tickets", "github.search_issues"},
+		{"send a Slack message about an email", "slack.post_message"},
+		{"update Jira ticket OPS-4", "atlassian.jira_update"},
+		{"delete GitHub issue 318", ""},
+		{"can you find a tool that can delete GitHub issue 318", ""},
+		{"GitHub issue delete", ""},
+		{"merge the pull request on GitHub", ""},
+		{"search issues server:jira", ""},
+		{"search issues server:helpdesk", ""},
+		{"send an SMS", ""},
+	} {
+		t.Run(tc.query, func(t *testing.T) {
+			ranking, err := New(store, sem).Find(context.Background(), tc.query)
+			if err != nil {
+				t.Fatal(err)
+			}
+			decision := Decide(ranking)
+			if tc.want == "" {
+				if decision.Verdict != DecisionNoGoodMatch || len(decision.Matches) != 0 {
+					t.Fatalf("decision = %+v, want no_good_match", decision)
+				}
+			} else if decision.Selected == nil || decision.Selected.Tool.ToolRef != tc.want || len(decision.Matches) != 1 {
+				t.Fatalf("decision = %+v, want only %q", decision, tc.want)
+			}
+		})
 	}
 }

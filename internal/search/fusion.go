@@ -7,34 +7,24 @@ import (
 
 // Tunable fusion parameters — conservative defaults, calibrated by evals.
 const (
-	// RRFK is the RRF dampening constant. k=60 is the documented default
-	// (Cormack et al. 2009) and tolerates small ANN error from the sidecar.
-	RRFK = 60.0
-
 	// LexSatK is the saturation constant for lexical score → [0,1] mapping.
 	LexSatK = 6.0
 
 	// LexicalRelevanceFloor is the minimum normalized lexical score for the
-	// top tool to count as a "real" match. With s/(s+k), s=1.5 maps to ~0.2.
-	LexicalRelevanceFloor = 0.20
+	// top tool to count as a "real" match. A score of about 3.23 clears this floor.
+	LexicalRelevanceFloor = 0.35
 
 	// SemanticRelevanceFloor is the minimum cosine similarity for the top
 	// tool to count as a "real" match on the semantic leg alone. Cosine is
-	// in [-1, 1]; 0.30 is a sensible threshold for short BGE embeddings.
-	SemanticRelevanceFloor = 0.30
+	// in [-1, 1]. This floor is calibrated against Ozy’s bundled BGE model.
+	SemanticRelevanceFloor = 0.57
 
-	// SeparationMargin is the minimum RRF gap between the top two entries
-	// for a confident `use` decision. With k=60, the natural gap between
-	// adjacent ranks is ~1/(k+1) - 1/(k+2) ≈ 0.00027, so a margin of 0.0001
-	// admits lex-rank-1 vs lex-rank-2 as confident while still flagging
-	// truly tied entries (gap = 0) as ambiguous.
-	SeparationMargin = 0.0001
+	// SeparationMargin is the smallest meaningful gap between blended scores.
+	SeparationMargin = 0.015
 
-	// HighConfidenceThreshold is the RRF score above which confidence is
-	// reported as "high". 0.030 is just below the max (1/61 + 1/61 ≈ 0.0328),
-	// so a tool at the top of both legs is "high" while a tool that only
-	// leads one leg is "medium".
-	HighConfidenceThreshold = 0.030
+	// HighConfidenceThreshold applies when both retrieval signals qualify.
+	HighConfidenceThreshold = 0.70
+	semanticWeight          = 0.80
 )
 
 // normalizeLexical maps a raw BM25 score to [0,1] using saturating transform s/(s+k).
@@ -43,6 +33,14 @@ func normalizeLexical(score float64) float64 {
 		return 0
 	}
 	return score / (score + LexSatK)
+}
+
+// BGE cosine and saturated BM25 use different scales. Anchor the semantic
+// score to the observed range before interpolating, keeping the eligibility
+// floors independent from ordering.
+func blendScores(lexical, cosine float64) float64 {
+	semantic := max(0, min(1, (cosine-0.45)/0.35))
+	return (1-semanticWeight)*normalizeLexical(lexical) + semanticWeight*semantic
 }
 
 // Decision values for the ranking outcome.
@@ -59,70 +57,48 @@ type Decision struct {
 	Selected   *RankedEntry
 	RunnerUp   *RankedEntry
 	Confidence string
+	Matches    []*RankedEntry
 }
 
-// Decide maps a Ranking to a Decision using:
-//
-//   - RRF orders the entries (the engine already sorted by FusedScore).
-//   - The top tool must clear LexicalRelevanceFloor OR SemanticRelevanceFloor
-//     on a component signal; otherwise the verdict is no_good_match. The RRF
-//     score is rank-based and intentionally does not carry absolute relevance.
-//   - use vs. ambiguous is decided by the RRF gap between top and runner-up.
-//   - catalog_empty is preserved unchanged.
+// Decide filters weak matches before selecting a tool or asking the agent to
+// disambiguate. Ranking scores provide ordering, with independent eligibility checks.
 func Decide(ranking *Ranking) *Decision {
 	if len(ranking.Entries) == 0 {
 		return &Decision{Verdict: DecisionCatalogEmpty}
 	}
 
-	top := &ranking.Entries[0]
-	if !passesComponentFloor(top) {
-		return &Decision{
-			Verdict:    DecisionNoGoodMatch,
-			Selected:   top,
-			RunnerUp:   runnerUp(ranking, 1),
-			Confidence: "",
+	d := &Decision{Verdict: DecisionNoGoodMatch}
+	for i := range ranking.Entries {
+		entry := &ranking.Entries[i]
+		if !entry.Incompatible && passesComponentFloor(entry) {
+			d.Matches = append(d.Matches, entry)
 		}
 	}
-
-	var secondScore float64
-	if len(ranking.Entries) > 1 {
-		secondScore = ranking.Entries[1].FusedScore
+	if len(d.Matches) == 0 {
+		return d
 	}
-
-	gap := top.FusedScore - secondScore
-	if gap >= SeparationMargin {
-		conf := "medium"
-		if top.FusedScore >= HighConfidenceThreshold {
-			conf = "high"
-		}
-		return &Decision{
-			Verdict:    DecisionUse,
-			Selected:   top,
-			RunnerUp:   runnerUp(ranking, 1),
-			Confidence: conf,
+	d.Selected = d.Matches[0]
+	if len(d.Matches) > 1 {
+		d.RunnerUp = d.Matches[1]
+		if d.Selected.FusedScore-d.RunnerUp.FusedScore < SeparationMargin {
+			d.Verdict = DecisionAmbiguous
+			return d
 		}
 	}
-
-	return &Decision{
-		Verdict:  DecisionAmbiguous,
-		Selected: top,
-		RunnerUp: runnerUp(ranking, 1),
+	d.Verdict = DecisionUse
+	d.Confidence = "medium"
+	if d.Selected.FusedScore >= HighConfidenceThreshold &&
+		normalizeLexical(d.Selected.LexicalScore) >= LexicalRelevanceFloor && d.Selected.SemanticScore >= SemanticRelevanceFloor {
+		d.Confidence = "high"
 	}
+	return d
 }
 
 // passesComponentFloor returns true if the entry clears either the lexical
-// relevance floor or the semantic cosine floor, so RRF — which is rank-based —
-// cannot declare a confident match on a low-relevance candidate.
+// relevance floor or the semantic cosine floor.
 func passesComponentFloor(e *RankedEntry) bool {
 	return normalizeLexical(e.LexicalScore) >= LexicalRelevanceFloor ||
 		e.SemanticScore >= SemanticRelevanceFloor
-}
-
-func runnerUp(r *Ranking, idx int) *RankedEntry {
-	if idx < len(r.Entries) {
-		return &r.Entries[idx]
-	}
-	return nil
 }
 
 // formatDecision produces a human-readable reason for the decision.

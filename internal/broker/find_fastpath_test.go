@@ -101,8 +101,8 @@ func TestFindTool_LargeSchemaKeepsDescribeFirst(t *testing.T) {
 	if res.Selected.SchemaPreview == nil {
 		t.Error("large-schema selection keeps the bounded preview")
 	}
-	if res.NextAction == nil || res.NextAction.Tool != "describeTool" {
-		t.Fatalf("large-schema nextAction must stay describeTool, got %+v", res.NextAction)
+	if res.NextAction == nil || res.NextAction.Tool != "findTool" {
+		t.Fatalf("large-schema nextAction must stay findTool, got %+v", res.NextAction)
 	}
 }
 

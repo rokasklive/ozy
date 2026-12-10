@@ -35,8 +35,8 @@ var knownFamilies = map[string]bool{
 
 // SemanticBuilder constructs a semantic provider over the corpus store for the
 // real-model leg, returning the provider, a cleanup func, and an error. It lives
-// behind this hook so internal/eval has no hard dependency on the sidecar; the
-// CLI supplies the real (sidecar-backed) builder. When nil while Semantic is
+// behind this hook so internal/eval has no hard dependency on the embedding runtime; the
+// CLI supplies the real model builder. When nil while Semantic is
 // requested, the semantic leg is skipped (recorded), never failed.
 type SemanticBuilder func(ctx context.Context, store catalog.Store, corpus *Corpus) (search.Semantic, func(), error)
 
@@ -206,8 +206,8 @@ func Run(ctx context.Context, opts Options) (*RunResult, error) {
 }
 
 // buildSemantic decides whether to run the semantic leg. It returns a provider
-// (nil for lexical-only), whether the leg actually ran, and a cleanup func. A
-// provisioning failure is a clean skip, never a run failure (SPEC.md §10.1).
+// (nil for lexical-only), whether the leg actually ran, and a cleanup func. An
+// embedding failure is a clean skip, never a run failure (SPEC.md §10.1).
 func buildSemantic(ctx context.Context, opts Options, store catalog.Store, corpus *Corpus) (search.Semantic, bool, func()) {
 	want := opts.Semantic || os.Getenv("OZY_EVAL_SEMANTIC") == "1"
 	if !want || opts.SemanticBuilder == nil {

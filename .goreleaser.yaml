@@ -31,24 +31,9 @@ builds:
     ldflags:
       - -s -w -X main.version={{ .Version }}
 
-  - id: ozy-bench
-    main: ./cmd/ozy-bench
-    binary: ozy-bench
-    goos:
-      - linux
-      - darwin
-      - windows
-    goarch:
-      - amd64
-      - arm64
-    env:
-      - CGO_ENABLED=0
-    ldflags:
-      - -s -w -X main.version={{ .Version }}
-
 archives:
   - id: bundle
-    ids: [ozy, ozy-install, ozy-bench]
+    ids: [ozy, ozy-install]
     name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     formats: tar.gz
     format_overrides:

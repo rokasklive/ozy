@@ -17,8 +17,8 @@ func TestRunTokenEconomy(t *testing.T) {
 	if m.StartupReductionRatio <= 0.5 {
 		t.Errorf("startup reduction = %.3f, want > 0.5 (the §13 headline)", m.StartupReductionRatio)
 	}
-	if m.BrokerCalls != 3 {
-		t.Errorf("brokerCalls = %d, want 3 (find→describe→call)", m.BrokerCalls)
+	if m.BrokerCalls != 2 {
+		t.Errorf("brokerCalls = %d, want 2 (find→call)", m.BrokerCalls)
 	}
 	if m.LargestPayloadTokens <= 0 {
 		t.Error("largest payload should be measured")

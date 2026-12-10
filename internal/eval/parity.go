@@ -76,7 +76,7 @@ func (p *mcpProbe) call(ctx context.Context, name string, args map[string]any) (
 	// A successful callTool surfaces the downstream payload directly (raw text
 	// or structured content) with Ozy's metadata in _meta — not a JSON envelope.
 	// Project that into the shared doc shape so parity reads toolRef/ok the same
-	// way it does for findTool/describeTool. Errors stay JSON envelopes below.
+	// way it does for findTool query and reference results. Errors stay JSON envelopes below.
 	if name == "callTool" && !res.IsError {
 		doc := map[string]any{"ok": true}
 		if res.StructuredContent != nil {

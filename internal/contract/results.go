@@ -38,7 +38,7 @@ type SchemaPreview struct {
 
 // SelectedTool is the best-match summary embedded in a findTool response.
 // Small schemas ride inline (fast path): when InputSchema is set the agent can
-// go straight to callTool using RecommendedCall, skipping the describeTool hop;
+// go straight to callTool using RecommendedCall, skipping a reference lookup;
 // SchemaPreview is the bounded fallback for schemas too large to inline.
 type SelectedTool struct {
 	ToolRef         string           `json:"toolRef"`
@@ -99,6 +99,7 @@ type FindResult struct {
 	Alternatives        []Alternative  `json:"alternatives,omitempty"`
 	Avoid               []string       `json:"avoid,omitempty"`
 	AgentInstruction    string         `json:"agentInstruction,omitempty"`
+	SemanticDegraded    bool           `json:"semanticDegraded,omitempty"`
 }
 
 // Render produces the human/concise form of a findTool result.
@@ -123,7 +124,7 @@ func (r *FindResult) Render(format string) string {
 	return b.String()
 }
 
-// Example is a worked invocation example for describeTool.
+// Example is a worked example for a known tool.
 type Example struct {
 	Request   string         `json:"request,omitempty"`
 	Arguments map[string]any `json:"arguments,omitempty"`
@@ -148,7 +149,7 @@ type ToolStatus struct {
 	CatalogFreshness string `json:"catalogFreshness,omitempty"`
 }
 
-// DescribeResult is the describeTool response (SPEC.md §9.2): one tool's exact
+// DescribeResult is the response for a known tool (SPEC.md §9.2): one tool's exact
 // schema, usage guidance, examples, and recommended call shape.
 type DescribeResult struct {
 	ToolRef         string           `json:"toolRef"`
@@ -162,7 +163,7 @@ type DescribeResult struct {
 	Status          *ToolStatus      `json:"status,omitempty"`
 }
 
-// Render produces the human/concise form of a describeTool result.
+// Render produces the human/concise form of a schema lookup result.
 func (r *DescribeResult) Render(format string) string {
 	if format == FormatConcise {
 		return r.ToolRef

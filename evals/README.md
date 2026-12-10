@@ -25,14 +25,14 @@ directory; `--out` controls where artifacts are written (default `evals/`).
 
 ### Semantic leg (real embedding model)
 
-The semantic and hybrid numbers are produced by the **real** FastEmbed model
-through the sidecar — never a stub. It is opt-in so the default run stays fast:
+The semantic and hybrid numbers are produced by the BGE model bundled with Ozy.
+Enable the real-model leg for the eval suite with:
 
 ```bash
 OZY_EVAL_SEMANTIC=1 ozy eval run        # or: ozy eval run --semantic
 ```
 
-When the flag is off or the sidecar can't be provisioned, the semantic-only
+When the flag is off or the local model fails, the semantic-only
 metrics are recorded as *skipped* and the lexical + structural evals still run.
 
 ## The corpus (`data/`)
@@ -45,7 +45,7 @@ data/
   catalog/world.json     # the synthetic downstream MCP catalog ("the world")
   discovery/*.jsonl      # labeled intents, one JSON object per line, by category
   invocation/*.json      # callTool scenarios: valid / repair / offline / schema-drift
-  ergonomics/*.json      # findTool/describeTool/callTool inputs for §4.5/§9/§13 + parity
+  ergonomics/*.json      # findTool query/reference and callTool inputs for §4.5/§9/§13 + parity
   thresholds.json        # gate thresholds (data, ratchetable)
 ```
 
@@ -76,7 +76,7 @@ One JSON object per line:
 ```jsonc
 {
   "intent": "give everyone a heads up that the release is out",
-  "category": "semantic",            // lexical | semantic | no_match | ambiguous | wrong_server
+  "category": "semantic",            // lexical | semantic | natural | transfer | documents | calendar | no_match | ambiguous | wrong_server
   "acceptable": ["slack.post_message"], // [] for no_match (the broker should refuse)
   "rationale": "Broadcasting maps to posting a Slack message; avoids tool-name words."
 }
@@ -86,7 +86,11 @@ One JSON object per line:
 | --- | --- |
 | `lexical` | term-overlap intents the BM25 baseline should nail |
 | `semantic` | paraphrases with **no** lexical shortcut — needs the embedding leg |
-| `no_match` | capability absent from the catalog — the broker must refuse |
+| `natural` | realistic capability requests with mixed lexical and semantic evidence |
+| `transfer` | additional natural-language requests fixed before the query-normalization change |
+| `documents` | wiki discovery, page lookup by ID, and local or repository file lookup |
+| `calendar` | personal availability, schedule lookup, and event creation |
+| `no_match` | capability absent from the catalog, including requests that name an installed tool's provider or object but ask for an unsupported action |
 | `ambiguous` | more than one acceptable target |
 | `wrong_server` | one correct server; same-capability tools elsewhere are traps |
 

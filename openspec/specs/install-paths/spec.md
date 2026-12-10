@@ -3,8 +3,8 @@
 ## Purpose
 
 Single internal package that resolves every Ozy install location — binary,
-config, data, cache, logs, Python venv, vector/model assets, and the user bin
-directory — so the installer, uninstaller, sidecar provisioner, and runtime
+config, data, cache, logs, and the user bin
+directory — so the installer, uninstaller, and runtime
 config loading all agree on where things live, honoring platform conventions
 (XDG on Linux/macOS, `%APPDATA%` / `%LOCALAPPDATA%` on Windows) and documented
 environment overrides (e.g. `OZY_CONFIG`).
@@ -13,18 +13,7 @@ environment overrides (e.g. `OZY_CONFIG`).
 
 ### Requirement: Single platform-paths abstraction
 
-Ozy SHALL resolve every install location — binary, config, data, cache, logs,
-Python venv, vector/model assets, and the user bin directory — through one
-internal package. Callers MUST NOT hardcode these locations. The package MUST
-reuse the existing resolution in `internal/config` (config home, `ozy.jsonc`
-path) and `internal/sidecar` (venv under the state dir) rather than duplicating
-or contradicting it.
-
-#### Scenario: Config and venv match existing resolution
-
-- **WHEN** the paths package resolves the config path and the sidecar venv path
-- **THEN** they equal what `config.DefaultPath()` and the sidecar provisioner
-  already produce for the same environment
+Ozy SHALL resolve the binary, config, data, cache, logs, and user bin directory through its shared platform paths. The resolved config file SHALL match `config.DefaultPath()`.
 
 #### Scenario: No hardcoded locations
 

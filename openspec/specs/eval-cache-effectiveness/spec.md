@@ -22,11 +22,11 @@ The eval harness SHALL be able to construct its corpus broker through the shared
 
 ### Requirement: Repeated-call cache workload
 
-The `cache` family SHALL drive a deterministic workload that issues repeated `findTool`, `describeTool`, and read-only `callTool` requests with identical inputs, so the cache produces hits. Write tools in the workload SHALL be invoked live every time. The workload SHALL be fixed and corpus-derived so the metric is reproducible across runs.
+The `cache` family SHALL drive a deterministic workload that issues repeated `findTool`, `findTool` with a `toolRef`, and read-only `callTool` requests with identical inputs, so the cache produces hits. Write tools in the workload SHALL be invoked live every time. The workload SHALL be fixed and corpus-derived so the metric is reproducible across runs.
 
 #### Scenario: Repeated read-only requests hit the cache
 
-- **WHEN** the workload issues the same `findTool` query, `describeTool` toolRef, or read-only `callTool` (same toolRef and arguments) more than once
+- **WHEN** the workload issues the same `findTool` query, `findTool` with a `toolRef` toolRef, or read-only `callTool` (same toolRef and arguments) more than once
 - **THEN** the repeated requests are served from cache rather than re-executed against search or the downstream fixture
 
 #### Scenario: Repeated write requests never hit the cache

@@ -1,6 +1,6 @@
 // Package contract defines Ozy's agent-facing response and error models.
 //
-// These types are the wire shapes for the findTool, describeTool, and callTool
+// These types are the wire shapes for discovery, schema lookup, and invocation
 // contracts described in SPEC.md §9. They are shared by the broker, the CLI, and
 // the MCP adapter so that every adapter emits the same instructional responses.
 package contract

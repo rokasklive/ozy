@@ -11,10 +11,7 @@ import (
 	"github.com/rokasklive/ozy/internal/search"
 )
 
-// tieSemantic is a fake search.Semantic returning a fixed hit list. Listing the
-// hits in the reverse of the lexical order makes the RRF legs offset exactly
-// (lex rank 1 + sem rank 2 == lex rank 2 + sem rank 1), forcing a gap-0 tie so
-// the broker takes the ambiguous branch deterministically.
+// tieSemantic returns equally strong semantic hits.
 type tieSemantic struct{ hits []search.SemanticHit }
 
 func (t tieSemantic) Available() bool { return true }
@@ -27,25 +24,24 @@ func TestFindTool_AmbiguousCarriesNextAction(t *testing.T) {
 	t.Parallel()
 	store := catalog.NewMemory()
 	tools := []catalog.Tool{
-		{ToolRef: "atlassian.confluence_search", ServerID: "atlassian", DownstreamToolName: "confluence_search",
-			Title: "Search Confluence wiki pages", Description: "Search Confluence wiki pages for internal documentation"},
-		{ToolRef: "github.search_code", ServerID: "github", DownstreamToolName: "search_code",
-			Title: "Search GitHub code", Description: "Find code across GitHub repositories"},
+		{ToolRef: "atlassian.search_wiki", ServerID: "atlassian", DownstreamToolName: "search_wiki",
+			Title: "Search wiki pages", Description: "Search wiki pages for internal documentation"},
+		{ToolRef: "github.search_wiki", ServerID: "github", DownstreamToolName: "search_wiki",
+			Title: "Search wiki pages", Description: "Search wiki pages for internal documentation"},
 	}
 	for _, tl := range tools {
 		if err := store.PutTool(context.Background(), tl); err != nil {
 			t.Fatalf("PutTool: %v", err)
 		}
 	}
-	// Reverse of the expected lexical order (confluence leads lexically on the
-	// query) so the fused scores tie exactly.
+	// Both tools have the same lexical evidence and cosine score.
 	sem := tieSemantic{hits: []search.SemanticHit{
-		{ToolRef: "github.search_code", Score: 0.90},
-		{ToolRef: "atlassian.confluence_search", Score: 0.85},
+		{ToolRef: "github.search_wiki", Score: 0.90},
+		{ToolRef: "atlassian.search_wiki", Score: 0.90},
 	}}
 	b := NewLive(store, &config.Config{}, fakeConnector{}, search.New(store, sem))
 
-	res, err := b.FindTool(context.Background(), "search wiki pages confluence")
+	res, err := b.FindTool(context.Background(), "search wiki pages")
 	if err != nil {
 		t.Fatalf("FindTool() error = %v", err)
 	}

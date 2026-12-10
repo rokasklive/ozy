@@ -15,7 +15,7 @@ import (
 )
 
 // cachingBroker is a transparent decorator over a Broker. It memoizes
-// findTool/describeTool results and read-only callTool results so repeated
+// discovery and exact schema results and read-only callTool results so repeated
 // requests within a TTL skip the underlying search, catalog read, or downstream
 // invocation. It implements Broker, so both the CLI and the MCP adapter benefit
 // without either importing cache logic.
@@ -64,7 +64,7 @@ func (c *cachingBroker) FindTool(ctx context.Context, query string) (*contract.F
 		return e.value.(*contract.FindResult), nil
 	}
 	res, err := c.inner.FindTool(ctx, query)
-	if err == nil && res != nil {
+	if err == nil && res != nil && !res.SemanticDegraded {
 		c.put(k, res)
 	}
 	return res, err

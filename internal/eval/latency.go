@@ -27,7 +27,7 @@ type LatencyStats struct {
 	OpsPerSec float64 `json:"opsPerSec"`
 }
 
-// LatencyReport holds per-path latency for the lexical ranker, RRF fusion, the
+// LatencyReport holds per-path latency for the lexical ranker, search decision, the
 // end-to-end broker findTool path, and (when the leg ran) the semantic path.
 type LatencyReport struct {
 	Lexical  *LatencyStats `json:"lexical,omitempty"`
@@ -48,8 +48,7 @@ func RunLatency(ctx context.Context, lexEngine *search.Engine, bk broker.Broker,
 			}
 		}),
 	}
-	// Fusion is measured on a precomputed ranking so it times only the RRF +
-	// decision step, not the underlying retrieval.
+	// This metric times the decision over a precomputed ranking.
 	if ranking, err := lexEngine.Find(ctx, latencyQuery); err == nil {
 		report.Fusion = measureLatency(func() { _ = search.Decide(ranking) })
 	}

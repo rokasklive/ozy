@@ -157,36 +157,6 @@ func TestSearchJSONIsSingleDocument(t *testing.T) {
 	}
 }
 
-// TestSearchSelfProvisionsButListDoesNot covers task 2.6: `ozy search` runs the
-// self-bootstrap path (Start -> provision the sidecar) so it serves semantic out
-// of the box, while catalog-only commands (list) never provision. It asserts via
-// the structured log line, which is emitted on the provisioning attempt
-// regardless of whether the sidecar actually comes up, so it is robust without a
-// real sidecar. The downstream points at a dead local port for a fast index pass.
-func TestSearchSelfProvisionsButListDoesNot(t *testing.T) {
-	t.Setenv("OZY_TEST_TOKEN", "x")
-	cfg := strings.ReplaceAll(cfgWithSecret, "https://mcp.example.com/v1/mcp", "http://127.0.0.1:1/mcp")
-
-	logAfter := func(cmd ...string) string {
-		dir := t.TempDir()
-		cfgPath := filepath.Join(dir, "ozy.jsonc")
-		if err := os.WriteFile(cfgPath, []byte(cfg), 0o644); err != nil {
-			t.Fatalf("write cfg: %v", err)
-		}
-		args := append([]string{"--config", cfgPath, "--format", "json"}, cmd...)
-		_, _, _ = run(args...)
-		data, _ := os.ReadFile(filepath.Join(dir, "logs", "ozy.log"))
-		return string(data)
-	}
-
-	if got := logAfter("search", "anything"); !strings.Contains(got, "provisioning embedding sidecar") {
-		t.Errorf("`search` should self-provision the sidecar; log:\n%s", got)
-	}
-	if got := logAfter("list"); strings.Contains(got, "provisioning embedding sidecar") {
-		t.Errorf("`list` must not provision the sidecar; log:\n%s", got)
-	}
-}
-
 // TestEvalRunIsWired verifies eval run executes the harness (no longer
 // NOT_IMPLEMENTED) and emits a single verdict-bearing JSON document whose exit
 // status follows the gate verdict. --out "" keeps the run from writing files.
@@ -260,9 +230,9 @@ func TestEvalReportReadsSnapshot(t *testing.T) {
 // `ozy eval run` over the committed corpus writes a timestamped snapshot plus
 // baseline.json and the BENCHMARKS.md scoreboard, and yields a verdict whose
 // exit status the process honors. This runs with the semantic leg gated OFF (the
-// default fast path); run it with OZY_EVAL_SEMANTIC=1 to fold in the real-model
-// numbers.
+// default fast path).
 func TestEvalRunProducesSnapshotAndVerdict(t *testing.T) {
+	t.Setenv("OZY_EVAL_SEMANTIC", "")
 	dir := t.TempDir()
 	out, _, code := run("--format", "json", "eval", "run", "--out", dir)
 
@@ -437,18 +407,19 @@ func TestListDescribeAndSearchUsePersistedCatalog(t *testing.T) {
 		t.Fatalf("describe payload = %+v, want persisted schema/status", describePayload)
 	}
 
-	out, _, code = run("--config", cfgPath, "--format", "json", "search", "anything")
+	out, _, code = run("--config", cfgPath, "--format", "json", "search", "search Confluence")
 	if code != 0 {
 		t.Fatalf("search exit code = %d, want 0", code)
 	}
 	var searchPayload struct {
-		Decision string `json:"decision"`
+		Decision        string `json:"decision"`
+		SelectedToolRef string `json:"selectedToolRef"`
 	}
 	if err := json.Unmarshal([]byte(out), &searchPayload); err != nil {
 		t.Fatalf("search output is not valid JSON: %v\n%s", err, out)
 	}
-	if searchPayload.Decision != "catalog_empty" && searchPayload.Decision != "no_good_match" {
-		t.Fatalf("search decision = %q, want catalog_empty or no_good_match (catalog-backed, no indexed tools)", searchPayload.Decision)
+	if searchPayload.Decision != "use" || searchPayload.SelectedToolRef != "atlassian.confluence_search" {
+		t.Fatalf("search payload = %+v, want the persisted tool", searchPayload)
 	}
 }
 
@@ -498,11 +469,11 @@ func TestSearchAndBrokerFindToolParity(t *testing.T) {
 	if brokerDecision.SelectedToolRef != "fixture.search" {
 		t.Errorf("broker selected = %q, want fixture.search", brokerDecision.SelectedToolRef)
 	}
-	if len(brokerDecision.Alternatives) != 1 {
-		t.Errorf("alternatives len = %d, want 1 runner-up", len(brokerDecision.Alternatives))
+	if len(brokerDecision.Alternatives) != 0 {
+		t.Errorf("alternatives = %v, want no unrelated runner-up", brokerDecision.Alternatives)
 	}
-	if brokerDecision.NextAction == nil || brokerDecision.NextAction.Tool != "describeTool" {
-		t.Error("nextAction should direct to describeTool")
+	if brokerDecision.NextAction == nil || brokerDecision.NextAction.Tool != "findTool" {
+		t.Error("nextAction should look up the schema via findTool")
 	}
 }
 
@@ -725,64 +696,10 @@ func TestDoctorReportsMissingEnv(t *testing.T) {
 	}
 }
 
-func TestDoctorEmbeddingSectionUnavailableByDefault(t *testing.T) {
-	path := writeCfg(t, strings.ReplaceAll(cfgWithSecret, "https://mcp.example.com/v1/mcp", "http://127.0.0.1:1/mcp"))
-	t.Setenv("OZY_TEST_TOKEN", "tok")
-	t.Setenv("OZY_CATALOG", filepath.Join(t.TempDir(), "catalog.json"))
-
-	OverrideSidecarInspector(func(_ context.Context) SidecarStatus {
-		return SidecarStatus{Available: false, Reason: "no python toolchain"}
-	})
-	t.Cleanup(func() { sidecarInspectorOverridden = false; sidecarInspector = nil })
-
-	out, _, code := run("--config", path, "--format", "json", "doctor")
-	if code != 0 {
-		t.Fatalf("exit code = %d, want 0 (degradation is non-fatal)", code)
-	}
-	var payload struct {
-		OK     bool `json:"ok"`
-		Checks []struct {
-			Name   string `json:"name"`
-			Status string `json:"status"`
-			Detail string `json:"detail"`
-		} `json:"checks"`
-	}
-	if err := json.Unmarshal([]byte(out), &payload); err != nil {
-		t.Fatalf("output is not valid JSON: %v", err)
-	}
-	var found bool
-	for _, c := range payload.Checks {
-		if c.Name == "embedding" {
-			found = true
-			if c.Status != "warn" {
-				t.Errorf("embedding status = %q, want warn when sidecar unavailable", c.Status)
-			}
-			if !strings.Contains(c.Detail, "lexical-only") {
-				t.Errorf("embedding detail = %q, want lexical-only notice", c.Detail)
-			}
-		}
-	}
-	if !found {
-		t.Error("doctor did not render an embedding section")
-	}
-}
-
 func TestDoctorEmbeddingSectionAvailable(t *testing.T) {
 	path := writeCfg(t, strings.ReplaceAll(cfgWithSecret, "https://mcp.example.com/v1/mcp", "http://127.0.0.1:1/mcp"))
 	t.Setenv("OZY_TEST_TOKEN", "tok")
 	t.Setenv("OZY_CATALOG", filepath.Join(t.TempDir(), "catalog.json"))
-
-	OverrideSidecarInspector(func(_ context.Context) SidecarStatus {
-		return SidecarStatus{
-			Available:   true,
-			Model:       "BAAI/bge-small-en-v1.5",
-			Dim:         384,
-			Backend:     "turbovec",
-			VectorCount: 42,
-			ToolCount:   42,
-		}
-	})
-	t.Cleanup(func() { sidecarInspectorOverridden = false; sidecarInspector = nil })
 
 	out, _, code := run("--config", path, "--format", "json", "doctor")
 	if code != 0 {
@@ -803,9 +720,9 @@ func TestDoctorEmbeddingSectionAvailable(t *testing.T) {
 		if c.Name == "embedding" {
 			found = true
 			if c.Status != "ok" {
-				t.Errorf("embedding status = %q, want ok when sidecar up", c.Status)
+				t.Errorf("embedding status = %q, want ok with the bundled model", c.Status)
 			}
-			for _, want := range []string{"turbovec", "BAAI/bge-small-en-v1.5", "dim=384", "vectors=42"} {
+			for _, want := range []string{"BAAI/bge-small-en-v1.5", "vectors=0"} {
 				if !strings.Contains(c.Detail, want) {
 					t.Errorf("embedding detail missing %q: %s", want, c.Detail)
 				}

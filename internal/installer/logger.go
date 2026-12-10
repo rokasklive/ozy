@@ -76,10 +76,6 @@ func (l *Logger) Sayf(format string, args ...any) {
 	l.writeFile(line)
 }
 
-// Log satisfies the sidecar.Logger interface so the installer's logger captures
-// provisioning output in the same file.
-func (l *Logger) Log(msg string) { l.Logf("%s", msg) }
-
 // Close flushes and closes the log file.
 func (l *Logger) Close() error { return l.file.Close() }
 

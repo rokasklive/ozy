@@ -11,11 +11,11 @@
 <br/>
 
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue?style=for-the-badge&logo=apache&logoColor=white)](LICENSE)
-[![Go](https://img.shields.io/badge/Go-1.26%2B-00ADD8?style=for-the-badge&logo=go&logoColor=white)](go.mod)
+[![Go](https://img.shields.io/badge/Go-1.27%2B-00ADD8?style=for-the-badge&logo=go&logoColor=white)](go.mod)
 [![CI](https://img.shields.io/github/actions/workflow/status/rokasklive/ozy/ci.yml?style=for-the-badge&label=CI)](.github/workflows/ci.yml)
 [![Beta](https://img.shields.io/badge/Status-Beta-yellow?style=for-the-badge)](https://github.com/rokasklive/ozy/releases)
 [![MCP](https://img.shields.io/badge/MCP-Server-1f6feb?style=for-the-badge)](SPEC.md)
-[![Evals](https://img.shields.io/badge/Evals-Stale-lightgrey?style=for-the-badge)](evals/BENCHMARKS.md)
+[![Evals](https://img.shields.io/badge/Evals-Local-blue?style=for-the-badge)](evals/BENCHMARKS.md)
 
 </div>
 
@@ -25,8 +25,7 @@
 
 Ozy is a local **agent tool broker**. Configure your downstream MCP servers
 once; Ozy discovers and indexes their tools into a persistent, searchable
-catalog. Agents connect to Ozy and use a small, stable interface — `findTool`,
-`describeTool`, `callTool` — to discover and invoke the right downstream tool
+catalog. Agents connect to Ozy and use `findTool` and `callTool` to discover and invoke the right downstream tool
 **without loading the entire downstream tool universe into context**.
 
 ## Why?
@@ -37,23 +36,20 @@ degrade gracefully when a server is offline.
 
 Ozy fixes that by acting as a single, brokered entry point:
 
-- **One stable agent interface** — three tools, always, regardless of how
+- **One stable agent interface** — two MCP tools, regardless of how
   many downstream servers you wire up.
 - **Persistent catalog** — tools are indexed once and queried offline; no live
   re-discovery on every agent turn.
-- **Hybrid search** — lexical + optional semantic ranking fused with
-  Reciprocal Rank Fusion. Semantic falls back to lexical gracefully if the
-  embedding sidecar is unavailable.
+- **Hybrid search** — normalized lexical and local BGE scores are blended.
+  Ozy checks explicit actions and provider requirements before recommending tools.
+  The release includes the model and tokenizer.
 - **Live-gated invocation** — `callTool` connects to a single downstream
   server at call time; the catalog is served even when servers are down.
 
 ## Quick start
 
-1. Install Ozy:
-
-```bash
-go run github.com/rokasklive/ozy/cmd/ozy-install@latest
-```
+1. Download the [release](https://github.com/rokasklive/ozy/releases) for your
+   OS and architecture. Extract `ozy` (or `ozy.exe`) to a directory on your PATH.
 
 2. Scaffold the default config:
 
@@ -77,21 +73,9 @@ ozy init
 4. Add your downstream MCP servers to `~/.config/ozy/ozy.jsonc`, keeping the
    same opencode-compatible `mcp` shape.
 
-5. Build the catalog:
-
-```bash
-ozy index
-```
-
-6. Verify health:
-
-```bash
-ozy doctor
-```
-
-`ozy doctor` verifies config, catalog, and embedding-sidecar health. Missing
-infrastructure such as `uvx` usually surfaces there with a repair-oriented
-error.
+5. Start your MCP client. Ozy builds the catalog and local embeddings on first
+   discovery. Use `ozy doctor` to verify your configuration and `ozy index` to
+   force a refresh.
 
 To remove Ozy, run `ozy uninstall` (or
 `go run github.com/rokasklive/ozy/cmd/ozy-install@latest uninstall`). It is
@@ -151,7 +135,6 @@ in unchanged.
     }
   },
   "search":     { "lexical": { "enabled": true }, "semantic": { "enabled": true } },
-  "embedding":  { "provider": "python-local", "vectorBackend": "turbovec" },
   "budgets":    { "findTool": { "maxResults": 5 }, "callTool": { "maxResultBytes": 65536 } },
   "cache":      { "enabled": true, "ttlSeconds": 300, "maxEntries": 1024 }
 }
@@ -162,20 +145,29 @@ unresolved variables by name and never prints resolved secret values. The
 catalog is stored at `$XDG_STATE_HOME/ozy/catalog.json` (override with
 `$OZY_CATALOG` for tests).
 
-Semantic search is on by default. The Python embedding sidecar is
-**auto-provisioned on demand** via `uv` (with a `python -m venv` + `pip`
-fallback); if it is unavailable, Ozy falls back to lexical-only `findTool`
-and surfaces the degraded mode rather than failing.
+Hybrid search is on by default and works offline over an indexed catalog.
+Set `search.semantic.enabled` to `false` for lexical-only search. Vector caches
+rebuild from the catalog when a model or tool changes. Older configs can retain
+their `embedding` section during an upgrade.
 
-## The three tools
+## MCP tools
 
-Ozy exposes exactly three stable MCP tools (see [SPEC.md](SPEC.md) §9):
+| Tool | Purpose |
+| --- | --- |
+| `findTool` | Pass `query` to discover a tool, or `toolRef` to inspect one tool’s exact input schema. |
+| `callTool` | Invoke a downstream tool by its `toolRef` with validated arguments. |
 
-| Tool           | Purpose                                                                            |
-| -------------- | ---------------------------------------------------------------------------------- |
-| `findTool`     | Find the best known tool for a capability query — a decision, not just a list.     |
-| `describeTool` | Return the exact schema and usage guidance for one tool (catalog-backed).          |
-| `callTool`     | Invoke a downstream tool through Ozy with budget-bounded results.                 |
+When no indexed tool has enough evidence to match, `findTool` returns
+`no_good_match` without suggesting a tool to call. Search for one capability
+at a time using a short action and object, such as `search Jira issues with JQL`.
+Include the provider when it matters, or use `server:ID` to require an exact
+configured server ID. Put the JQL expression and other arguments in `callTool`.
+
+Agents see enabled server names, such as Jira, before their first search.
+The `findTool` description adds a few indexed tool names as discovery
+completes, so an agent knows to look for an integration before reaching for
+the browser or shell. Set `surface.capabilityBreadcrumb` to `false` to hide
+these hints.
 
 The CLI mirrors these operations through the same in-process broker, so the
 CLI and MCP paths cannot drift.
@@ -186,29 +178,10 @@ CLI and MCP paths cannot drift.
   the full architecture, contract, and design.
 - [**evals/BENCHMARKS.md**](evals/BENCHMARKS.md) — public discovery / invocation
   scoreboard over the committed corpus.
-- [**bench/README.md**](bench/README.md) — the scenario benchmark: `direct`
-  (full ≥500-tool estate), `direct-lean` (only the MCPs the task needs — the
-  real-world baseline), and Ozy-brokered agent runs over an identical estate,
-  measuring **retrieval reliability at scale** (does Ozy resolve the right tool
-  out of hundreds?) alongside tool-surface and token economy. The
-  `ozy − direct-lean` delta is the primary comparison.
 - [**examples/ozy.jsonc**](examples/ozy.jsonc) — annotated starter config.
 - [**CONTRIBUTING.md**](CONTRIBUTING.md) — build, test, lint, and how to
   contribute.
 
-## Acknowledgments
-
-[ContextSpy](https://github.com/RimantasZ/contextspy) by [RimantasZ](https://github.com/RimantasZ) — was used in an earlier bench harness to intercept and measure model API calls during scenario benchmarking. The harness now takes token metrics from the agent's own usage events, so it no longer depends on ContextSpy.
-
-The scenario benchmark's four functional fixture toolsets mirror the tool
-surfaces of these real public MCP servers (reimplemented as hermetic Go fixtures
-over baked data — no live upstreams): [weather-mcp](https://github.com/weather-mcp/weather-mcp),
-[nickclyde/duckduckgo-mcp-server](https://github.com/nickclyde/duckduckgo-mcp-server),
-[Rudra-ravi/wikipedia-mcp](https://github.com/Rudra-ravi/wikipedia-mcp), and
-[AryanBV/pdf-toolkit-mcp](https://github.com/AryanBV/pdf-toolkit-mcp). The
-≥500-tool corpus mirrors many more documented servers; see
-[bench/corpus/README.md](bench/corpus/README.md).
-
 ## License
 
-[Apache License 2.0](LICENSE).
+[Apache License 2.0](LICENSE). The bundled model is distributed under the [MIT license](internal/embedding/model/NOTICE.txt).

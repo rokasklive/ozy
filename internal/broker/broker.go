@@ -1,5 +1,5 @@
 // Package broker defines the single in-process seam through which every adapter
-// performs Ozy's findTool, describeTool, and callTool operations.
+// performs Ozy's search, exact schema lookup, and invocation.
 //
 // Both the CLI and the MCP adapter depend only on the Broker interface, so the
 // two paths cannot drift (SPEC.md §4.9, §14.1). This package also ships the

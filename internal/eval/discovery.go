@@ -26,12 +26,16 @@ type DiscoveryReport struct {
 	ByCategory map[string]DiscoveryMetrics `json:"byCategory"`
 }
 
+// CoreValidScope aggregates the original matchable fixture categories so new
+// natural-language coverage can have its own benchmark and gates.
+const CoreValidScope = "core_valid"
+
 // RunDiscovery drives the search engine over every discovery case and computes
-// the discovery metrics. It uses the engine's full ranked order (for MRR/top-3)
-// and search.Decide (for no-match correctness), so it measures the same ranking
-// the broker's findTool exposes. Deterministic for a fixed corpus and engine.
+// the discovery metrics. It scores only tools that pass the same relevance check as the broker, so
+// rejecting a valid query counts as a miss regardless of raw rank. Deterministic for a fixed corpus and engine.
 func RunDiscovery(ctx context.Context, engine *search.Engine, cases []DiscoveryCase) (*DiscoveryReport, error) {
 	global := &discoveryAcc{}
+	core := &discoveryAcc{}
 	byCat := map[string]*discoveryAcc{}
 
 	for _, c := range cases {
@@ -48,16 +52,23 @@ func RunDiscovery(ctx context.Context, engine *search.Engine, cases []DiscoveryC
 		}
 
 		if c.Category == CategoryNoMatch {
-			correct := decision.Verdict == search.DecisionNoGoodMatch || decision.Verdict == search.DecisionCatalogEmpty
+			correct := decision.Verdict == search.DecisionNoGoodMatch
 			cat.addNoMatch(correct)
 			global.addNoMatch(correct)
 			continue
 		}
 
-		order := rankedRefs(ranking)
+		order := make([]string, len(decision.Matches))
+		for i, match := range decision.Matches {
+			order[i] = match.Tool.ToolRef
+		}
 		rank := firstAcceptableRank(order, c.Acceptable)
 		cat.addMatchable(rank)
 		global.addMatchable(rank)
+		switch c.Category {
+		case CategoryLexical, CategorySemantic, CategoryAmbiguous, CategoryWrongServer:
+			core.addMatchable(rank)
+		}
 
 		if c.Category == CategoryWrongServer {
 			wrong := isWrongServerPick(order, c.Acceptable)
@@ -72,6 +83,9 @@ func RunDiscovery(ctx context.Context, engine *search.Engine, cases []DiscoveryC
 	}
 	for cat, acc := range byCat {
 		report.ByCategory[cat] = acc.metrics()
+	}
+	if metrics := core.metrics(); metrics.N > 0 {
+		report.ByCategory[CoreValidScope] = metrics
 	}
 	return report, nil
 }
@@ -131,15 +145,6 @@ func (a *discoveryAcc) metrics() DiscoveryMetrics {
 		m.WrongServerRate = float64(a.wsWrong) / float64(a.wsN)
 	}
 	return m
-}
-
-// rankedRefs returns the toolRefs in fused-rank order.
-func rankedRefs(r *search.Ranking) []string {
-	out := make([]string, len(r.Entries))
-	for i, e := range r.Entries {
-		out[i] = e.Tool.ToolRef
-	}
-	return out
 }
 
 // firstAcceptableRank returns the 1-based rank of the first acceptable toolRef in

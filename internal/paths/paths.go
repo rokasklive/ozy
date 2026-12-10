@@ -1,7 +1,6 @@
 // Package paths resolves every Ozy install location behind one abstraction so
 // the installer and uninstaller never hardcode directories. It follows the
-// conventions already used by internal/config (XDG config home) and
-// internal/sidecar (state-dir venv): XDG-style locations on Linux and macOS,
+// XDG-style locations on Linux and macOS and
 // the %APPDATA%/%LOCALAPPDATA% conventions on Windows. Documented overrides
 // (OZY_CONFIG and the XDG_* variables) take precedence.
 package paths
@@ -20,10 +19,8 @@ type Paths struct {
 	ConfigFile string // ozy.jsonc path (honors OZY_CONFIG)
 	DataDir    string // models / vector assets live under here
 	CacheDir   string // disposable cache
-	StateDir   string // durable runtime state (install state, logs, venv)
+	StateDir   string // durable runtime state (install state, logs)
 	LogDir     string // installer/uninstaller logs
-	VenvDir    string // managed Python venv (passed to sidecar.Provision)
-	AssetDir   string // downloaded embedding/vector assets
 	UserBinDir string // where the ozy binary is installed
 	BinaryPath string // resolved ozy binary path
 }
@@ -54,9 +51,6 @@ func resolve(goos string, getenv func(string) string, home string) Paths {
 		p.UserBinDir = filepath.Join(home, ".local", "bin")
 	}
 	p.LogDir = filepath.Join(p.StateDir, "logs")
-	// Matches internal/sidecar's resolveVenvDir: <state>/ozy/sidecar/venv.
-	p.VenvDir = filepath.Join(p.StateDir, "sidecar", "venv")
-	p.AssetDir = filepath.Join(p.DataDir, "assets")
 	p.BinaryPath = filepath.Join(p.UserBinDir, binaryName(goos))
 
 	// OZY_CONFIG points at an explicit file and wins over the default location,

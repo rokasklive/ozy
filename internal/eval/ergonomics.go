@@ -13,7 +13,7 @@ import (
 
 // Per-kind response-size budgets (bytes of the rendered JSON), the §13 ceilings
 // the structural checks enforce. findTool stays small (a schema preview, never
-// full schemas); describeTool legitimately carries one full schema; callTool
+// full schemas); findTool with toolRef carries one full schema; callTool
 // results are bounded.
 const (
 	budgetFind     = 6000
@@ -124,7 +124,7 @@ func mcpArgs(c ErgonomicsCase) (string, map[string]any) {
 	case KindFind:
 		return "findTool", map[string]any{"query": c.Query}
 	case KindDescribe:
-		return "describeTool", map[string]any{"toolRef": c.ToolRef}
+		return "findTool", map[string]any{"toolRef": c.ToolRef}
 	default:
 		args := map[string]any{"toolRef": c.ToolRef}
 		if c.Arguments != nil {
